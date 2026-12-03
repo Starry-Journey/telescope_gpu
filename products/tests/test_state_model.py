@@ -244,6 +244,122 @@ class GridSagRigidBodyTest(unittest.TestCase):
         self.assertAlmostEqual(float(first[1]), 0.0, places=12)
 
 
+class TruthChainTest(unittest.TestCase):
+    """预测 vs 真值链残差（指令 WP6 验收 ②：与 Grid Sag 仿真真值比对）。
+
+    grid_sag_truth_chain.json 由 scripts/run_truth_chain_doe.py 在许可环境
+    产出（FEA → D9 扣刚体 → Grid Sag GDAT/GARR → ZOS-API 追迹 → Noll
+    Standard Zernike）；state_model.json 由
+    scripts/fit_state_model_from_chain.py 从该链拟合生成。本测试把两者接起来：
+    模型预测必须复现真值链、且 provenance 必须指向真链（不能再是解析占位）。
+    """
+
+    ROOT = Path(__file__).resolve().parents[2]
+    CHAIN = ROOT / "data" / "state_model" / "grid_sag_truth_chain.json"
+    MODEL = ROOT / "data" / "state_model" / "state_model.json"
+
+    def setUp(self):
+        if not self.CHAIN.exists() or not self.MODEL.exists():
+            self.skipTest("truth chain / state model not generated yet")
+        import json
+        self.chain = json.loads(self.CHAIN.read_text(encoding="utf-8"))
+        self.doc = json.loads(self.MODEL.read_text(encoding="utf-8"))
+        self.model = load_state_model(self.MODEL)
+
+    def test_chain_carries_real_zemax_provenance(self):
+        self.assertEqual(self.chain["label"], "SIM-TRUTH")
+        self.assertIn("Grid Sag", self.chain["source"])
+        self.assertIn("ZOS-API", self.chain["source"])
+        # D10 DoE: 0/45/90 must be present (they pin the sine basis)
+        hs = self.chain["doe"]["h_deg"]
+        for h in (0.0, 45.0, 90.0):
+            self.assertIn(h, hs)
+        self.assertEqual(len(self.chain["modes"]), 12)
+        self.assertGreaterEqual(len(self.chain["cases"]),
+                                len(hs) * len(self.chain["doe"]["dT_C"]))
+
+    def test_state_model_is_generated_from_the_chain(self):
+        # 缺口 1/2：provenance 必须是真链，不能是"analytic standing in"
+        chain_desc = self.doc["truth_chain"]
+        self.assertIn("Grid Sag", chain_desc)
+        self.assertIn("ZOS-API", chain_desc)
+        self.assertNotIn("analytic", chain_desc.lower())
+        self.assertNotIn("standing in", chain_desc.lower())
+        self.assertEqual(self.doc["chain_file"],
+                         "data/state_model/grid_sag_truth_chain.json")
+        self.assertTrue((self.ROOT / self.doc["chain_file"]).exists())
+        self.assertEqual(self.doc["chain_label"], "SIM-TRUTH")
+        self.assertEqual(self.doc["doe"], self.chain["doe"])
+        self.assertEqual(self.doc["regenerate_with"],
+                         "scripts/fit_state_model_from_chain.py")
+        # 12 个 PD 模态全部入模（未测模态也带 SIM-TRUTH 边界）
+        self.assertEqual(sorted(self.doc["modes"]),
+                         sorted(self.chain["modes"]))
+
+    def test_predictions_match_the_truth_chain(self):
+        # 逐点比对：模型预测 vs 真值链 a_waves
+        recorded = self.doc["max_insample_residual_waves"]
+        gate = max(max(recorded.values()) + 1e-9, 1e-6)
+        worst, worst_at = 0.0, None
+        for tag, case in self.chain["cases"].items():
+            pred = predict(self.model, case["h_deg"], case["dT"])
+            for mode, truth in case["a_waves"].items():
+                if mode not in pred:
+                    continue
+                err = abs(pred[mode] - truth)
+                if err > worst:
+                    worst, worst_at = err, (tag, mode)
+        self.assertLessEqual(worst, gate,
+                             "prediction deviates from the truth chain at %s"
+                             % (worst_at,))
+        # 真值链本身的数值噪声底 ~1e-8：除 N5（D7 偶分量）外都应在此量级
+        for mode, residual in recorded.items():
+            if mode in self.doc["d7_caveat"]["modes_with_even_component"]:
+                continue
+            self.assertLess(residual, 1e-4,
+                            "%s residual %.2e above the chain noise floor"
+                            % (mode, residual))
+        # 并明确断言 N5 的偶分量被记录、未被悄悄吸收
+        self.assertIn("N5", self.doc["d7_caveat"]["modes_with_even_component"])
+        self.assertGreater(recorded["N5"], 1e-4)
+
+    def test_holdout_recorded_and_passes(self):
+        hv = self.doc["holdout_validation"]
+        self.assertTrue(hv["ok"])
+        self.assertEqual(hv["train_h_deg"], [0.0, 45.0, 90.0])
+        self.assertEqual(hv["holdout_h_deg"], [30.0, 60.0])
+        self.assertLess(hv["max_abs_err_waves"],
+                        max(3 * hv["sigma_PD_waves"], 5e-3))
+
+    def test_model_reproducible_from_the_chain(self):
+        # 从真值链重新拟合必须复现提交的系数（口径可复现）
+        import importlib.util
+        script = self.ROOT / "scripts" / "fit_state_model_from_chain.py"
+        spec = importlib.util.spec_from_file_location("fit_from_chain", script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        result = mod.fit_from_chain(self.chain)
+        for mode, coef in result["theta"].items():
+            want = dict(zip(result["features"], coef))
+            got = self.doc["modes"][mode]
+            self.assertAlmostEqual(got["A"], want["1"], places=10, msg=mode)
+            self.assertAlmostEqual(got["B"], want["cos_h"], places=10, msg=mode)
+            self.assertAlmostEqual(got["C"], want["sin_h"], places=10, msg=mode)
+            self.assertAlmostEqual(got["D"], want["dT"], places=10, msg=mode)
+
+    def test_predicted_state_feeds_the_controller(self):
+        # 指令 WP6 验收 ③：a_pred → control5() → 残差改善
+        from products.control.service import control5
+        pred = predict(self.model, 45.0, 10.0)   # 中等角度 + 升温 10 K
+        a = np.array([pred["N4"], pred["N8"], pred["N7"]])
+        out = control5(np.concatenate([-a, [0.0, 0.0]]).tolist(),
+                       use_bounds=False)
+        self.assertTrue(out["unique_solution"])
+        self.assertLess(out["wavefront_residual_waves"], 1e-9)
+        self.assertTrue(all(abs(v) <= 0.5 for v in out["u"]))
+
+
+
 if __name__ == "__main__":
 
     unittest.main()
