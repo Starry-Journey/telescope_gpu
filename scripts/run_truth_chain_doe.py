@@ -108,6 +108,27 @@ def main() -> int:
                         - anchor.get(str(int(m[1:])), 0.0) for m in MODES},
         }
 
+    # D7 check at TWO levels (the figure-level even part is not the same as
+    # the PD-band one: most of it projects outside Noll 4..15).
+    per_mode = {}
+    for m in MODES:
+        worst_even = 0.0
+        worst_odd = 0.0
+        for h in H_GRID:
+            pl = cases["h%03d_dT%+03d" % (int(round(h)), 20)]["a_waves"][m]
+            mi = cases["h%03d_dT%+03d" % (int(round(h)), -20)]["a_waves"][m]
+            ze = cases["h%03d_dT%+03d" % (int(round(h)), 0)]["a_waves"][m]
+            worst_even = max(worst_even, abs(0.5 * (pl + mi) - ze))
+            worst_odd = max(worst_odd, abs(0.5 * (pl - mi)))
+        per_mode[m] = {"even_waves": worst_even, "odd_waves": worst_odd,
+                       "even_over_odd": (worst_even / worst_odd
+                                         if worst_odd > 0 else None)}
+    floor = 1e-4
+    modes_even = sorted((m for m, v in per_mode.items()
+                         if v["even_waves"] > floor),
+                        key=lambda m: -per_mode[m]["even_waves"])
+    rel = (lin_resid / lin_scale) if lin_scale > 0 else None
+
     out = Path("data/state_model/grid_sag_truth_chain.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     doc = {
@@ -121,11 +142,31 @@ def main() -> int:
         "modes": list(MODES),
         "wavelength_um": 0.7,
         "d7_linearity_check": {
-            "thermal_max_abs_sum_mm": lin_resid,
-            "thermal_scale_mm": lin_scale,
-            "relative": (lin_resid / lin_scale) if lin_scale > 0 else None,
-            "note": "max|S(-20K)+S(+20K)| / max|S(+20K)|; small => the two "
-                    "thermal sweeps are antisymmetric as D7 predicts",
+            "surface_level": {
+                "max_abs_sum_mm": lin_resid,
+                "odd_scale_mm": lin_scale,
+                "even_over_odd": rel,
+                "verdict": ("NOT antisymmetric: the even part of the +/-20 K "
+                            "pair reaches %.0f%% of the odd part at the "
+                            "full-figure level, so D7 is NOT confirmed by this "
+                            "thermal pair" % (100.0 * rel) if rel else "n/a"),
+            },
+            "pd_state_band_N4_N15": {
+                "per_mode": per_mode,
+                "modes_with_even_component": modes_even,
+                "floor_waves": floor,
+                "verdict": ("inside the PD state band the even part appears "
+                            "only in %s above %.0e waves; the rest of the "
+                            "full-figure even part lies outside N4..N15 "
+                            "(higher orders)"
+                            % (",".join(modes_even) or "no mode", floor)),
+            },
+            "note": ("even = (a(+20K)+a(-20K))/2 - a(0) (the gravity term "
+                     "cancels first). Node ordering verified identical across "
+                     "the four FEA CSVs, so the element-wise surface sum is "
+                     "valid. A linear-in-dT model cannot represent the even "
+                     "part: it is reported at both levels and was NOT absorbed "
+                     "by the fit (see state_model.json's d7_caveat)."),
         },
         "fea_cases": {t: {"rigid": surf[t]["rigid"],
                           "bending_rms_mm": surf[t]["rms_after_mm"]}

@@ -323,6 +323,21 @@ class TruthChainTest(unittest.TestCase):
         self.assertIn("N5", self.doc["d7_caveat"]["modes_with_even_component"])
         self.assertGreater(recorded["N5"], 1e-4)
 
+    def test_d7_deviation_is_recorded_not_hidden(self):
+        # 热 ±20K FEA 面形并非反对称：面形级偶分量达奇分量的 36%，投影到
+        # PD 状态带 (N4..N15) 后只剩 N5。链与模型都必须如实记录这一点
+        # （线性 ΔT 模型无法表示偶分量——不许被拟合吸收或隐瞒）。
+        d7 = self.chain["d7_linearity_check"]
+        self.assertIn("surface_level", d7)
+        self.assertIn("NOT antisymmetric", d7["surface_level"]["verdict"])
+        self.assertGreater(d7["surface_level"]["even_over_odd"], 0.1)
+        band = d7["pd_state_band_N4_N15"]
+        self.assertIn("N5", band["modes_with_even_component"])
+        self.assertAlmostEqual(band["per_mode"]["N5"]["even_waves"],
+                               0.003487, places=5)
+        # 模型侧同一事实
+        self.assertIn("N5", self.doc["d7_caveat"]["modes_with_even_component"])
+
     def test_holdout_recorded_and_passes(self):
         hv = self.doc["holdout_validation"]
         self.assertTrue(hv["ok"])

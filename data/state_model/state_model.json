@@ -486,10 +486,82 @@
     "N15": 9.337933863255222e-09
   },
   "d7_linearity": {
-    "thermal_max_abs_sum_mm": 6.119084120000005e-06,
-    "thermal_scale_mm": 1.7109779680041028e-05,
-    "relative": 0.3576366402390362,
-    "note": "max|S(-20K)+S(+20K)| / max|S(+20K)|; small => the two thermal sweeps are antisymmetric as D7 predicts"
+    "surface_level": {
+      "max_abs_sum_mm": 6.119084120000005e-06,
+      "odd_scale_mm": 1.7109779680041028e-05,
+      "even_over_odd": 0.3576366402390362,
+      "verdict": "NOT antisymmetric: the even part of the +/-20 K pair reaches 36% of the odd part at the full-figure level, so D7 is NOT confirmed by this thermal pair"
+    },
+    "pd_state_band_N4_N15": {
+      "per_mode": {
+        "N4": {
+          "even_waves": 5.0000000181849025e-09,
+          "odd_waves": 0.018524065,
+          "even_over_odd": 2.699191574951234e-07
+        },
+        "N5": {
+          "even_waves": 0.00348736,
+          "odd_waves": 1.0000000001675335e-08,
+          "even_over_odd": 348735.99994157505
+        },
+        "N6": {
+          "even_waves": 5.000000000837668e-09,
+          "odd_waves": 0.0023069599999999994,
+          "even_over_odd": 2.167354440838883e-06
+        },
+        "N7": {
+          "even_waves": 1.0000000000157452e-08,
+          "odd_waves": 4.999999999970306e-09,
+          "even_over_odd": 2.000000000043368
+        },
+        "N8": {
+          "even_waves": 2.0000000000314905e-08,
+          "odd_waves": 4.999999999970306e-09,
+          "even_over_odd": 4.000000000086736
+        },
+        "N9": {
+          "even_waves": 5.000000000837668e-09,
+          "odd_waves": 4.999999999970306e-09,
+          "even_over_odd": 1.0000000001734723
+        },
+        "N10": {
+          "even_waves": 1.4999999999043556e-08,
+          "odd_waves": 4.999999999970306e-09,
+          "even_over_odd": 2.9999999998265277
+        },
+        "N11": {
+          "even_waves": 9.999999994736442e-09,
+          "odd_waves": 0.00471021499999999,
+          "even_over_odd": 2.123045337577258e-06
+        },
+        "N12": {
+          "even_waves": 1.4999999999965128e-08,
+          "odd_waves": 6.834500000000001e-05,
+          "even_over_odd": 0.00021947472382712892
+        },
+        "N13": {
+          "even_waves": 8.200500000000004e-05,
+          "odd_waves": 9.999999999994822e-09,
+          "even_over_odd": 8200.500000004251
+        },
+        "N14": {
+          "even_waves": 1.0000000000049032e-08,
+          "odd_waves": 0.00011659000000000007,
+          "even_over_odd": 8.577064928423558e-05
+        },
+        "N15": {
+          "even_waves": 1e-08,
+          "odd_waves": 0.0,
+          "even_over_odd": null
+        }
+      },
+      "modes_with_even_component": [
+        "N5"
+      ],
+      "floor_waves": 0.0001,
+      "verdict": "inside the PD state band the even part appears only in N5 above 1e-04 waves; the rest of the full-figure even part lies outside N4..N15 (higher orders)"
+    },
+    "note": "even = (a(+20K)+a(-20K))/2 - a(0) (the gravity term cancels first). Node ordering verified identical across the four FEA CSVs, so the element-wise surface sum is valid. A linear-in-dT model cannot represent the even part: it is reported at both levels and was NOT absorbed by the fit (see state_model.json's d7_caveat)."
   },
   "d7_caveat": {
     "modes_with_even_component": [
