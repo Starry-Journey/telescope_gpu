@@ -43,6 +43,13 @@ jobs:
       - name: Doc link check
         run: python3 scripts/check_doc_links.py
 
+      # WP8: advisory bilingual-docs check -- warns when a top-level Chinese
+      # doc in docs/ lacks its .en.md counterpart. Never blocks the build
+      # (the script itself always exits 0; continue-on-error is belt and braces).
+      - name: Bilingual docs check (warning only)
+        continue-on-error: true
+        run: python3 scripts/check_bilingual_docs.py
+
       - name: Ruff (E/F/I, advisory until baseline is cleaned; config in pyproject.toml)
         continue-on-error: true
         run: |

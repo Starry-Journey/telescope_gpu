@@ -119,6 +119,7 @@ $env:QT_QPA_PLATFORM='offscreen'; py -3.13 desktop\e2e_smoke.py
 
 ## 6. 文档
 
+- English version: [README.en.md](README.en.md)
 - [`docs/README.md`](docs/README.md) 文档总索引（CURRENT / REFERENCE / ARCHIVED）
 - [`docs/架构与模块说明.md`](docs/架构与模块说明.md)
 - [`docs/测试矩阵与回归.md`](docs/测试矩阵与回归.md)
