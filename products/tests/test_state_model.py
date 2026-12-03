@@ -220,6 +220,9 @@ class GridSagRigidBodyTest(unittest.TestCase):
         self.assertGreater(corr, 0.995)
 
     def test_grid_dat_writer_shape(self):
+        # 官方样例格式（Objects\Grid Files\Random_Grid_Minus.dat）：
+        # 首行 7 字段（nx ny delX delY 0 0 0），随后 nx*ny 行、每行 5 列
+        # （z, gx, gy, gxy, 标志），行序 = y 从 + 到 −、x 从 − 到 +。
         axis = np.linspace(-1280.0, 1280.0, 8)
         grid = np.where(np.outer(np.ones(8), np.ones(8)) >= 0, 1e-3, 0.0)
         import tempfile
@@ -227,12 +230,18 @@ class GridSagRigidBodyTest(unittest.TestCase):
             dat = self.gs.write_grid_sag_dat(Path(td) / "g.dat", axis, axis,
                                              grid)
             lines = dat.read_text(encoding="utf-8").strip().splitlines()
-        self.assertEqual(len(lines), 9)  # 1 header + 8 rows (y 从 + 到 −)
+        self.assertEqual(len(lines), 1 + 64)  # 1 header + 64 个网格点
         header = lines[0].split()
-        self.assertEqual(len(header), 4)
-        self.assertAlmostEqual(float(header[2]), 2560.0, places=6)
-        # 第一数据行应是 y=+ 端（行序 y 从 + 到 −）
-        self.assertEqual(len(lines[1].split()), 8)
+        self.assertEqual(len(header), 7)
+        self.assertEqual(header[0], "8")
+        self.assertEqual(header[1], "8")
+        self.assertAlmostEqual(float(header[2]), 365.7142857, places=4)
+        self.assertAlmostEqual(float(header[3]), 365.7142857, places=4)
+        # 第一数据行应是 y=+ 端的第一个点（x=−1280），5 列
+        first = lines[1].split()
+        self.assertEqual(len(first), 5)
+        self.assertAlmostEqual(float(first[0]), 1e-3, places=9)
+        self.assertAlmostEqual(float(first[1]), 0.0, places=12)
 
 
 if __name__ == "__main__":
