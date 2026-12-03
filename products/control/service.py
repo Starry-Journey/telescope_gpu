@@ -19,16 +19,20 @@ from typing import List, Optional, Sequence
 
 import numpy as np
 
+from products.datapaths import data_path, repo_root
 from products.instrument import DEFAULT_WAVELENGTH_NM
 from products.lsq import bounded_least_squares
+from products.optics.zernike import NOLL_STATE_TERMS
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = repo_root()
 # Real ZOS-API output, written by scripts/zos_sensitivity.py. Never faked:
 # when the file is absent we fall back to the documented proxy and say so.
-REAL_S_PATH = ROOT / "data" / "zemax" / "sensitivity_zemax.json"
+# WP7: resolved through products.datapaths so an installed wheel finds the
+# packaged Zemax JSON and TEL_DATA_DIR can point at an external data tree.
+REAL_S_PATH = data_path("zemax", "sensitivity_zemax.json")
 # 口径 v2: stacked [S_Z; P] measurement (scripts/zos_s_full.py), which adds
 # the 2x5 pointing matrix so the 5-DOF M2 control problem becomes unique.
-FULL_S_PATH = ROOT / "data" / "zemax" / "sensitivity_zemax_full.json"
+FULL_S_PATH = data_path("zemax", "sensitivity_zemax_full.json")
 POINTING_TARGETS = ["theta_x", "theta_y"]
 
 CONTROL_NAMES = ["m2_focus", "m2_decenter_x", "m2_decenter_y", "m2_tilt_x", "m2_tilt_y"]
@@ -383,3 +387,86 @@ def control5(target5: Sequence[float], use_bounds: bool = True,
         "label": "EXTERNAL-CHECK",
         "note": "unique u from the stacked [S_Z; P] model (口径 v2 point 6)",
     }
+
+
+# ---------------------------------------------------------------------------
+# WP2: 12-term (Noll 4..15) influence function S_15 (12x5) + pointing P (2x5).
+# Produced by scripts/zos_s_full15.py (same probe protocol as
+# zos_s_full.py: fresh reload, central difference, delta=0.01, waves @ 0.7 um;
+# the 632.8 nm scale factor is applied by the caller, see _wavelength_scale).
+# The 3x5/5x5 functions above are untouched (backward compat); selection of
+# the 3 control rows out of the 12 measured modes is WP3's
+# select_control_modes, not this file's concern here.
+# ---------------------------------------------------------------------------
+FULL15_S_PATH = data_path("zemax", "sensitivity_zemax_full15.json")
+NOLL15_TARGETS = tuple(NOLL_STATE_TERMS)
+
+
+@lru_cache(maxsize=4)
+def load_sensitivity15(path: Optional[str] = None) -> Optional[dict]:
+    """Load the measured 12-term S_15 stack; None when the file is absent.
+
+    Shapes follow scripts/zos_s_full15.py: S_Z15 12x5 (Noll 4..15 rows x
+    5 control columns, waves per unit @ 0.7 um), P 2x5 (pointing arcsec per
+    unit).  Returns None when the file has not been measured yet so callers
+    can fall back to the 3x5/5x5 path explicitly.
+    """
+    p = Path(path) if path else FULL15_S_PATH
+    if not p.exists():
+        return None
+    doc = json.loads(p.read_text(encoding="utf-8"))
+    s15 = np.asarray(doc["S_Z15"]["matrix"], dtype=float)
+    pt = np.asarray(doc["P"]["matrix"], dtype=float)
+    if s15.shape != (12, 5) or pt.shape != (2, 5):
+        raise ValueError("full15 sensitivity JSON has unexpected shapes "
+                         "(S_Z15 must be 12x5, P 2x5)")
+    if not (np.all(np.isfinite(s15)) and np.all(np.isfinite(pt))):
+        raise ValueError("full15 sensitivity JSON contains non-finite values")
+    return {"S_Z15": s15, "P": pt, "doc": doc, "path": str(p)}
+
+
+def sensitivity15(path: Optional[str] = None) -> dict:
+    """Diagnostics of the 12-term model: row norms / per-column modes / rank.
+
+    - ``row_norm``: ||S_15[i, :]|| per Noll mode — the M2 control authority
+      that WP3's selection threshold (5% of the max) is applied to;
+    - ``column_modes``: per control DOF, the modes whose magnitude exceeds
+      5% of the global max (which modes each DOF can actually drive);
+    - ``rank``/``condition`` of the 12x5 S_15 (rank <= 5 by construction;
+      the control stack additionally needs the P rows, see sensitivity5).
+    """
+    full = load_sensitivity15(path)
+    if full is None:
+        raise FileNotFoundError(
+            f"missing {FULL15_S_PATH}; run scripts/zos_s_full15.py first")
+    s15 = full["S_Z15"]
+    gmax = float(np.max(np.abs(s15)))
+    row_norm = {t: float(np.linalg.norm(s15[i]))
+                for i, t in enumerate(NOLL15_TARGETS)}
+    column_modes = {}
+    for j, name in enumerate(CONTROL_NAMES):
+        column_modes[name] = [t for i, t in enumerate(NOLL15_TARGETS)
+                              if abs(s15[i, j]) > 0.05 * gmax]
+    sv = np.linalg.svd(s15, compute_uv=False)
+    rank = int(np.sum(sv > 1e-10 * max(float(sv[0]), 1e-12)))
+    cond = float(sv[0] / sv[-1]) if sv[-1] > 0 else math.inf
+    return {
+        "targets": list(NOLL15_TARGETS),
+        "control_names": CONTROL_NAMES,
+        "control_units": CONTROL_UNITS,
+        "matrix": s15.tolist(),
+        "row_norm": row_norm,
+        "row_norm_max_mode": max(row_norm, key=row_norm.get),
+        "column_modes": column_modes,
+        "rank": rank,
+        "condition": cond,
+        "singular_values": sv.tolist(),
+        "wavelength_um": float(full["doc"].get("wavelength_um", 0.7)),
+        "source": full["doc"].get("source", ""),
+        "label": full["doc"].get("label", "EXTERNAL-CHECK"),
+        "zmx": full["doc"].get("zmx", ""),
+        "note": ("12-term S_15 from Noll 4..15 probes (true Noll numbering, "
+                 "see NOLL_TERM_MAP); control rows are selected from these "
+                 "row norms by select_control_modes (WP3, decision D3/D4)"),
+    }
+
