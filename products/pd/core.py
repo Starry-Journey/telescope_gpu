@@ -35,9 +35,11 @@ def term_bounds(labels=None):
     base, focus = (0.5, 1.5) if n_terms <= 3 else (0.35, 1.8)
     lo = np.full(n_terms, -base)
     hi = np.full(n_terms, base)
-    if "Z4" in labels:
-        i = labels.index("Z4")
-        lo[i], hi[i] = -focus, focus
+    for focus_label in ("Z4", "N4"):
+        if focus_label in labels:
+            i = labels.index(focus_label)
+            lo[i], hi[i] = -focus, focus
+            break
     return lo, hi
 
 
@@ -45,7 +47,8 @@ def term_start_box(labels=None):
     """Random multi-start box; 3-term default keeps the old +-1.2 / +-0.35."""
     labels = resolve_terms(labels)
     base = 0.35 if len(labels) <= 3 else 0.25
-    lo = np.asarray([-1.2 if lab == "Z4" else -base for lab in labels], dtype=float)
+    lo = np.asarray([-1.2 if lab in ("Z4", "N4") else -base for lab in labels],
+                    dtype=float)
     return lo, -lo
 
 

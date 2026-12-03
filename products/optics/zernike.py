@@ -100,6 +100,45 @@ PROJECT_TERM_MAP = {
 # every existing Web/desktop/batch caller keeps the old 3-term behaviour.
 DEFAULT_TERMS: Tuple[str, ...] = ("Z4", "Z8", "Z9")
 
+# WP1 (决策表 D2): Noll 编号命名的状态标签。N 标签按真实 Noll 编号
+# （N7 = y 彗差 (3,-1)、N8 = x 彗差 (3,1)），与项目旧槽位号错位——这正是
+# 15 项扩展改用 Noll 编号的原因：继续用槽位号必然把 Z9(槽) 写成 Noll 9
+# (trefoil)。15 项扩展的状态取 Noll 4..15 共 12 项；piston (N1..N3) 对强度
+# 不可观、tilt 退化为指向/星像平移（与指向通道简并），不进 PD 状态。
+NOLL_TERM_MAP = {
+    "N4": (2, 0),    # defocus
+    "N5": (2, -2),   # astigmatism 45 deg
+    "N6": (2, 2),    # astigmatism 0 deg
+    "N7": (3, -1),   # coma y
+    "N8": (3, 1),    # coma x
+    "N9": (3, -3),   # trefoil y
+    "N10": (3, 3),   # trefoil x
+    "N11": (4, 0),   # primary spherical
+    "N12": (4, -2),  # secondary astigmatism (sin 2theta)
+    "N13": (4, 2),   # secondary astigmatism (cos 2theta)
+    "N14": (4, -1),  # secondary coma y
+    "N15": (4, 1),   # secondary coma x
+}
+
+# PD 12 项状态的默认顺序：Noll 4..15。
+NOLL_STATE_TERMS: Tuple[str, ...] = tuple("N%d" % i for i in range(4, 16))
+
+# 旧工程标签 -> Noll 标签的别名（D2）。数值上是同一天多项式，既有调用传
+# 旧标签的行为逐位不变；新代码（S_15 / 模式选取 / 状态辨识）用 N 标签。
+# （Z5/Z6/Z11 与 N5/N6/N11 数值也一致，但 D2 只把状态用到的三个列为别名。）
+PROJECT_ALIAS_TO_NOLL = {"Z4": "N4", "Z8": "N8", "Z9": "N7"}
+
+
+def term_nm(label: str) -> Tuple[int, int]:
+    """(n, m) for an engineering label (Noll N4..N15 or legacy Z labels)."""
+    if label in NOLL_TERM_MAP:
+        return NOLL_TERM_MAP[label]
+    if label in PROJECT_TERM_MAP:
+        return PROJECT_TERM_MAP[label]
+    raise ValueError(
+        "unknown Zernike term label %r; known labels: %s"
+        % (label, sorted(set(NOLL_TERM_MAP) | set(PROJECT_TERM_MAP))))
+
 
 def _radial(n: int, m: int, rho: np.ndarray) -> np.ndarray:
     m = abs(m)
@@ -228,12 +267,21 @@ def resolve_terms(terms: Sequence[str] = None) -> Tuple[str, ...]:
     labels = tuple(DEFAULT_TERMS if terms is None else terms)
     if not labels:
         raise ValueError("terms must contain at least one Zernike label")
-    unknown = [lab for lab in labels if lab not in PROJECT_TERM_MAP]
+    unknown = [lab for lab in labels
+               if lab not in PROJECT_TERM_MAP and lab not in NOLL_TERM_MAP]
     if unknown:
         raise ValueError(f"unknown Zernike term label(s) {unknown}; "
-                         f"known labels: {sorted(PROJECT_TERM_MAP)}")
+                         f"known labels: "
+                         f"{sorted(set(PROJECT_TERM_MAP) | set(NOLL_TERM_MAP))}")
     if len(set(labels)) != len(labels):
         raise ValueError(f"duplicate Zernike term label(s) in {labels}")
+    # 同一 (n, m) 不得经两个标签重复进入状态（如 Z4 + N4）：设计矩阵列重复
+    # 会让前向/反演退化，必须在入口拒绝。
+    nms = [term_nm(lab) for lab in labels]
+    if len(set(nms)) != len(nms):
+        dup = sorted({lab for lab, nm in zip(labels, nms) if nms.count(nm) > 1})
+        raise ValueError(f"labels {dup} resolve to the same Zernike (n, m); "
+                         f"drop the legacy alias (see PROJECT_ALIAS_TO_NOLL)")
     return labels
 
 
@@ -271,7 +319,7 @@ def _term_grids_cached(n: int, labels: Tuple[str, ...],
                        pupil_radius: float, obscuration: float) -> dict:
     """Cached {label: grid}; arrays and the dict are read-only for callers."""
     _mask, rho, theta = _pupil_geometry_cached(n, pupil_radius, obscuration)
-    grids = {lab: zernike(*PROJECT_TERM_MAP[lab], rho, theta) for lab in labels}
+    grids = {lab: zernike(*term_nm(lab), rho, theta) for lab in labels}
     for grid in grids.values():
         grid.setflags(write=False)
     return grids
