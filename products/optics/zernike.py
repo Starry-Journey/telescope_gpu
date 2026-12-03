@@ -114,10 +114,14 @@ NOLL_TERM_MAP = {
     "N9": (3, -3),   # trefoil y
     "N10": (3, 3),   # trefoil x
     "N11": (4, 0),   # primary spherical
-    "N12": (4, -2),  # secondary astigmatism (sin 2theta)
-    "N13": (4, 2),   # secondary astigmatism (cos 2theta)
-    "N14": (4, -1),  # secondary coma y
-    "N15": (4, 1),   # secondary coma x
+    # N12..N15 按发表的 Noll 标准表（Noll 1976）：j=12=(4,2)、j=13=(4,-2)、
+    # j=14=(4,4)、j=15=(4,-4)。注意 (4,±1) 不是 Zernike 模态（n-|m|=3 为奇，
+    # 奇偶性不允许）——指令 WP1 表的末四行笔误已按标准修正（报告§偏离）。
+    # "secondary coma" 实为 (5,±1)，属 Noll 16..21，不在 4..15 窗口内。
+    "N12": (4, 2),   # secondary astigmatism 0 deg (cos 2theta)
+    "N13": (4, -2),  # secondary astigmatism 45 deg (sin 2theta)
+    "N14": (4, 4),   # quadrafoil 0 deg (cos 4theta)
+    "N15": (4, -4),  # quadrafoil 45 deg (sin 4theta)
 }
 
 # PD 12 项状态的默认顺序：Noll 4..15。
