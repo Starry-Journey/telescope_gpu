@@ -17,7 +17,7 @@ compile_commands.json
 *.mod
 
 # ---- generated data / results ----
-data/
+data/*
 results/
 theta_*deg/
 *.fits
@@ -54,6 +54,8 @@ __pycache__/
 ml/runs/
 ml/results/
 *.pt
+!data/state_model/
+!data/state_model/*.json
 !docs/data/
 !docs/data/*.csv
 ~$*
