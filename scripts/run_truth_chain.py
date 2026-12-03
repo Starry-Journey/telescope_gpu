@@ -1,4 +1,13 @@
-"""Run the real Grid Sag chain on the M1 gravity cases and record a_sim."""
+"""Superseded by scripts/run_truth_chain_doe.py -- kept for provenance.
+
+This 4-case runner (gravity 0/90 deg, thermal +/-20 K) is the probe that
+first proved the Grid Sag chain works end-to-end on the licensed Zemax
+(commit 4adbd30). The GENERATOR OF RECORD for
+data/state_model/grid_sag_truth_chain.json is now
+scripts/run_truth_chain_doe.py: 15 (h, dT) DoE cases, delta semantics,
+and the two-level D7 linearity check. Do not use this file to
+regenerate the delivered chain.
+"""
 import sys
 from pathlib import Path
 
