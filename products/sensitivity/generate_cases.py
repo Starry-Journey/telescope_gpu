@@ -12,14 +12,17 @@ from __future__ import annotations
 
 import json
 import math
-from pathlib import Path
 
 import numpy as np
 
+from products.datapaths import repo_root, write_data_root
+
 from .zernike import TERMS, zernike
 
-ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "data" / "fea_cases"
+ROOT = repo_root()
+# WP7: writes stay in the repository root (or an explicitly provided
+# TEL_DATA_DIR tree), never in the read-only packaged data directory.
+OUT = write_data_root() / "fea_cases"
 
 # Design parameters extracted from:
 # - 多终端通用望远镜详细设计方案20240408-修订.pdf (pp. 109-115, 123-131, 137)

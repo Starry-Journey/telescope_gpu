@@ -1,0 +1,66 @@
+{
+  "generator": "scripts/capture_screenshots.py",
+  "captured_at_utc": "2026-12-03T05:37:25+00:00",
+  "platform": {
+    "system": "Linux",
+    "qt_qpa_platform": "offscreen",
+    "pyside6": "6.9.3",
+    "python": "3.12.3"
+  },
+  "run": {
+    "argv": [
+      "scripts/capture_screenshots.py"
+    ],
+    "env": {
+      "QT_QPA_PLATFORM": "offscreen",
+      "TEL_DATA_DIR": "",
+      "TEL_ZMX": "***"
+    }
+  },
+  "window": {
+    "width": 1532,
+    "height": 933
+  },
+  "file": "02_ccd_psf.png",
+  "image": {
+    "width": 1532,
+    "height": 933,
+    "bytes": 302165
+  },
+  "tab": {
+    "index": 0,
+    "title": "① CCD / PSF"
+  },
+  "description": "CCD/PSF：物理探测器链合成 5 帧离焦星像（真实 offscreen 运行）",
+  "parameters": {
+    "c4_waves": 0.3,
+    "c8_waves": 0.1,
+    "c9_waves": -0.05,
+    "noise_e": 5.0,
+    "stars": 25,
+    "seed": 7,
+    "defocus_waves": [
+      -2.0,
+      -1.0,
+      0.0,
+      1.0,
+      2.0
+    ],
+    "exposure_s": 1.0,
+    "seeing_arcsec": 0.7,
+    "n_frames": 5,
+    "psf_shape": [
+      5,
+      64,
+      64
+    ],
+    "n_stars_rendered": 25.0
+  },
+  "seed": 7,
+  "data_labels": [
+    "SYNTHETIC-VALIDATED"
+  ],
+  "data_sources": [
+    "products.ccd.service.run_ccd_pipeline (synthetic detector chain)"
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "generator": "scripts/capture_screenshots.py",
+  "captured_at_utc": "2026-12-03T05:37:25+00:00",
+  "platform": {
+    "system": "Linux",
+    "qt_qpa_platform": "offscreen",
+    "pyside6": "6.9.3",
+    "python": "3.12.3"
+  },
+  "run": {
+    "argv": [
+      "scripts/capture_screenshots.py"
+    ],
+    "env": {
+      "QT_QPA_PLATFORM": "offscreen",
+      "TEL_DATA_DIR": "",
+      "TEL_ZMX": "***"
+    }
+  },
+  "window": {
+    "width": 1532,
+    "height": 933
+  },
+  "file": "04_fea_surface.png",
+  "image": {
+    "width": 1532,
+    "height": 933,
+    "bytes": 188010
+  },
+  "tab": {
+    "index": 2,
+    "title": "③B FEA / 66 项"
+  },
+  "description": "FEA：M1 面形（nm）+ 66 项 Zernike 拟合柱状图（Abaqus/CalculiX 工况）",
+  "parameters": {
+    "case_id": "M1_distributed_0deg",
+    "load_case": "CalculiX distributed springs, gravity 0 deg",
+    "surface": "M1",
+    "synthetic": false,
+    "n_points": 720.0,
+    "targets_nm": {
+      "Z4": 3.308250615141704e-16,
+      "Z9": 1.8126804037427424e-16,
+      "Z8": -0.7404509728269808
+    },
+    "fit_rms_nm": 4.106768569424791,
+    "residual_rms_nm": 0.37480514955115113
+  },
+  "seed": null,
+  "data_labels": [
+    "FEA-PROVISIONAL"
+  ],
+  "data_sources": [
+    "data/fea_cases/calculix_distributed/m1_0deg_top.csv",
+    "products.sensitivity.service.case_detail (66-term fit)"
+  ]
+}

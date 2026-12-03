@@ -199,3 +199,40 @@ bash scripts/setup_wsl_dev.sh --verify
 > 24.04 的 glibc 是 2.39，PySide6 6.12 也能装；但 `pyproject.toml` 目前
 > Linux 仍固定 6.9.3（20.04 兼容），需要时再单独升级。
 
+## 9. pip 安装包与 Linux 桌面对齐（WP7）
+
+源码运行仍是开发主路径（`scripts/setup_wsl_dev.sh` 从 `pyproject.toml` 读取依赖，
+已包含 `[gui]` extra 的 PySide6）。要把 GUI 装成普通 pip 包（HPC/无仓库环境）时用：
+
+```bash
+python3 -m venv ~/.venv/telescope && . ~/.venv/telescope/bin/activate
+pip install 'telescope-engineering[gui]'   # 纯计算层：pip install telescope-engineering
+telescope-gui                              # 同一套 6 页签 Qt 桌面（与 Windows 一致）
+telescope-gui --smoke-test                 # 无显示/无 PySide6 也能跑纯计算冒烟
+TEL_DATA_DIR=/home/legend-star/telescope_gpu/data telescope-gui
+```
+
+- **extras 分层**：`gui`=PySide6（Linux 6.9.3 / Windows 6.12 平台分档不变）、
+  `ml`=torch、`hpc`=h5py+mpi4py、`dev`=ruff/pytest/pybind11；核心依赖只有
+  numpy/scipy/astropy/matplotlib/nlopt（`pip install .` 即可跑 products 纯计算）。
+- **wheel 内数据**：`data/zemax/*.json|csv` 与 `data/fea_cases/manifest.json`；
+  11 MB 的 `abaqus_*` CSV、5 MB 的 `data/psf/*.npy` 不打包 → 用 `TEL_DATA_DIR`
+  指向本仓库 `data/`（或外部数据目录）。解析入口统一为
+  `products/datapaths.py::data_root()`（优先级：`TEL_DATA_DIR` → 安装包内 `data/`
+  → 源码仓库根目录下的 data/）。
+- **无 Qt 提示**：只装核心依赖时 `telescope-gui` 会打印
+  `pip install 'telescope-engineering[gui]'` 的明确提示，而不是 ImportError 栈。
+- **截图（真实 offscreen 运行 + sidecar）**：
+
+  ```bash
+  QT_QPA_PLATFORM=offscreen .venv/bin/python scripts/capture_screenshots.py
+  # 本机有专有 ZMX 时渲染真实光路（不提交 ZMX 文件本身）：
+  TEL_ZMX="/path/to/2.5m.zmx" QT_QPA_PLATFORM=offscreen \
+      .venv/bin/python scripts/capture_screenshots.py
+  ```
+
+  输出在 `docs/figs/screenshots/`：6 张 PNG + 同名 JSON（运行参数、seed、五级数据标签、
+  脱敏后的数据路径）。
+- **安装态自检**：CI 的 `pip-package` job 在全新 venv 里
+  `pip install '.[gui,dev]'` → `telescope-gui --smoke-test` → 用打包数据跑
+  products 核心子集测试。

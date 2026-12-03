@@ -1,3 +1,10 @@
+[build-system]
+# WP7: 让 `pip install .` 真正构建 wheel（此前没有 [build-system]，setuptools
+# 按 legacy 路径处理，平铺多顶层包会直接失败）。setuptools>=68 才完整支持
+# pyproject 的 [tool.setuptools] 配置。
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "telescope-engineering"
 version = "0.2.0"
@@ -6,14 +13,9 @@ readme = "README.md"
 # 说明：本仓库存在三个 Python 基线（CI ubuntu-22.04 自带 3.10、Docker 3.8、
 # 打包桌面 py -3.13），暂不设 requires-python 硬约束；已验证版本组合见
 # constraints.txt，升级依赖后请在三个环境各跑一遍测试。
-# PySide6 的平台约束（重要）：
-#   * 6.10+ 的 Linux wheel 要求 glibc >= 2.34（Ubuntu 22.04+）；
-#   * 本机已迁到 Ubuntu 24.04（glibc 2.39），可装 6.12；
-#   * Linux 分支暂留 6.9.3 以兼容 20.04/旧环境，需要时再升 6.12；
-#   * Windows 打包仍用 6.12（requirements-desktop.txt / constraints.txt）。
+# 核心安装只含纯计算层：CUDA torch ≈2.5 GB、PySide6 ≈100 MB 不能强塞给
+# HPC 用户，所以 Qt 桌面依赖移到 [gui] extra（见 WP7）。
 dependencies = [
-    "PySide6==6.12.0; sys_platform == 'win32'",
-    "PySide6==6.9.3; sys_platform != 'win32'",
     "numpy>=1.24",
     "scipy>=1.10",
     "astropy>=5",
@@ -22,6 +24,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Qt 桌面（与 Windows 桌面同一套 GUI 能力）。PySide6 平台约束（重要）：
+#   * 6.10+ 的 Linux wheel 要求 glibc >= 2.34（Ubuntu 22.04+）；
+#   * 本机已迁到 Ubuntu 24.04（glibc 2.39），可装 6.12；
+#   * Linux 分支暂留 6.9.3 以兼容 20.04/旧环境，需要时再升 6.12；
+#   * Windows 打包仍用 6.12（requirements-desktop.txt / constraints.txt）。
+gui = [
+    "PySide6==6.12.0; sys_platform == 'win32'",
+    "PySide6==6.9.3; sys_platform != 'win32'",
+]
 build = ["pyinstaller>=6"]
 # CPU/GPU 训练与可微前向（CUDA 版 torch 的索引见 scripts/setup_wsl_dev.sh）
 ml = ["torch>=2.0"]
@@ -30,10 +41,61 @@ hpc = ["h5py>=3.10", "mpi4py>=4.0"]
 # 本仓库的开发工具链：C++ pybind11 绑定、lint、测试
 dev = ["ruff>=0.6", "pytest>=8", "pybind11>=2.11"]
 
-# 本仓库不是一个可安装的单一 Python 包（products/desktop/pipeline/ml 都是
-# 顶层目录），uv 只负责按 pyproject 建环境，不执行 `pip install .`。
-[tool.uv]
-package = false
+[project.scripts]
+# Linux pip 安装后的 GUI 入口（与源码 `python desktop/qt_app.py` 同一入口；
+# `telescope-gui --smoke-test` 不需要显示服务器，CI/无头机器可直接自检）。
+telescope-gui = "desktop.qt_app:main"
+
+[tool.setuptools]
+# WP7: 本仓库是"多顶层包"平铺布局（products/desktop/ml/pipeline 都在根目录），
+# setuptools>=78 的 pyproject 校验不接受 `products.*` 通配符，因此逐个显式列出
+# 所有包（含 tests，随包便于安装态自检）。
+# `data` 是只用于打包数据的命名空间包（目录里没有 __init__.py）：把它列进
+# packages 后，wheel 会把 data/ 安装到 <install-root>/data，正好是
+# products/datapaths.py::data_root() 的"包内打包数据"候选路径。
+packages = [
+    "products",
+    "products.acquisition",
+    "products.ccd",
+    "products.control",
+    "products.fea",
+    "products.jobs",
+    "products.optics",
+    "products.pd",
+    "products.pipeline",
+    "products.preprocess",
+    "products.sensitivity",
+    "products.tests",
+    "products.zemax",
+    "desktop",
+    "desktop.tests",
+    "desktop.ui",
+    "ml",
+    "ml.tests",
+    "pipeline",
+    "pipeline.tests",
+    "data",
+]
+# 显式控制数据文件，不依赖 VCS 清单（CI 的干净 checkout / sdist 行为一致）。
+include-package-data = false
+
+# 数据分两档（WP7）：随包只放约 32 KB、带五级标签且控制页必需的
+# data/zemax/*.json|csv 与 data/fea_cases/manifest.json（溯源）；
+# 11 MB 的 abaqus_* CSV 与 5 MB 的 data/psf/*.npy 不打包，用户通过
+# `TEL_DATA_DIR` 指向仓库/外部数据目录（见 products/datapaths.py）。
+[tool.setuptools.package-data]
+data = [
+    "zemax/*.json",
+    "zemax/*.csv",
+    "fea_cases/manifest.json",
+]
+
+# 历史说明：WP7 之前这里是
+#   [tool.uv]
+#   package = false
+# 显式禁止 `pip install .`（平铺多顶层包会触发 setuptools 报错），uv 只用来
+# 建环境。WP7 用上面的显式 packages 列表把项目变成可安装包，因此删除该开关；
+# `uv venv` / `uv pip install <deps>` 的用法不受影响。
 
 [tool.ruff]
 extend-exclude = ["archive", "scripts"]

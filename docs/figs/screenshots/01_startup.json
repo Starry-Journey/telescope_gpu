@@ -1,0 +1,46 @@
+{
+  "generator": "scripts/capture_screenshots.py",
+  "captured_at_utc": "2026-12-03T05:37:25+00:00",
+  "platform": {
+    "system": "Linux",
+    "qt_qpa_platform": "offscreen",
+    "pyside6": "6.9.3",
+    "python": "3.12.3"
+  },
+  "run": {
+    "argv": [
+      "scripts/capture_screenshots.py"
+    ],
+    "env": {
+      "QT_QPA_PLATFORM": "offscreen",
+      "TEL_DATA_DIR": "",
+      "TEL_ZMX": "***"
+    }
+  },
+  "window": {
+    "width": 1532,
+    "height": 933
+  },
+  "file": "01_startup.png",
+  "image": {
+    "width": 1532,
+    "height": 933,
+    "bytes": 95106
+  },
+  "tab": {
+    "index": 0,
+    "title": "① CCD / PSF"
+  },
+  "description": "首启：Qt 桌面启动状态（未运行任何计算）",
+  "parameters": {
+    "active_tab": "① CCD / PSF",
+    "note": "window grabbed right after QMainWindow.show(); no service task has run yet"
+  },
+  "seed": null,
+  "data_labels": [
+    "GUI-BETA"
+  ],
+  "data_sources": [
+    "desktop.qt_app:main -> desktop.gui:run_gui (offscreen)"
+  ]
+}

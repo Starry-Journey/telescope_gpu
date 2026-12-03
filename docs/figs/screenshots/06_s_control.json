@@ -1,0 +1,63 @@
+{
+  "generator": "scripts/capture_screenshots.py",
+  "captured_at_utc": "2026-12-03T05:37:25+00:00",
+  "platform": {
+    "system": "Linux",
+    "qt_qpa_platform": "offscreen",
+    "pyside6": "6.9.3",
+    "python": "3.12.3"
+  },
+  "run": {
+    "argv": [
+      "scripts/capture_screenshots.py"
+    ],
+    "env": {
+      "QT_QPA_PLATFORM": "offscreen",
+      "TEL_DATA_DIR": "",
+      "TEL_ZMX": "***"
+    }
+  },
+  "window": {
+    "width": 1532,
+    "height": 933
+  },
+  "file": "06_s_control.png",
+  "image": {
+    "width": 1532,
+    "height": 933,
+    "bytes": 96242
+  },
+  "tab": {
+    "index": 4,
+    "title": "③C S / 控制"
+  },
+  "description": "S / 控制：灵敏度矩阵热图 + 来源标注（EXTERNAL-CHECK Zemax S）+ 控制量 u",
+  "parameters": {
+    "source": "zemax-zos-api",
+    "label": "EXTERNAL-CHECK",
+    "rank": 3.0,
+    "condition": 10.778254755872961,
+    "nullspace": 2,
+    "target_names": [
+      "Z4",
+      "Z8",
+      "Z9"
+    ],
+    "control_names": [
+      "m2_focus",
+      "m2_decenter_x",
+      "m2_decenter_y",
+      "m2_tilt_x",
+      "m2_tilt_y"
+    ],
+    "control_log": "u=None\nresidual=[-4.311911938614799e-12, 1.9854885791037447e-10, -9.927441507739942e-11]"
+  },
+  "seed": null,
+  "data_labels": [
+    "EXTERNAL-CHECK"
+  ],
+  "data_sources": [
+    "data/zemax/sensitivity_zemax_full.json (EXTERNAL-CHECK)",
+    "products.control.service.sensitivity/control"
+  ]
+}

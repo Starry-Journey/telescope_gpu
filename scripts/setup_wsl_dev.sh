@@ -122,7 +122,7 @@ from pathlib import Path
 
 data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
 deps = list(data["project"].get("dependencies", []))
-for extra in ("ml", "hpc", "dev"):
+for extra in ("gui", "ml", "hpc", "dev"):  # WP7: gui = PySide6 desktop
     deps += list(data["project"].get("optional-dependencies", {}).get(extra, []))
 
 # torch 由下面的 CUDA 索引单独安装；这里只保留非 torch 依赖。

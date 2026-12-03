@@ -16,7 +16,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
-ROOT = Path(__file__).resolve().parents[2]
+from products.datapaths import repo_root
+
+ROOT = repo_root()
+# WP7: ROOT is the write-side repo/install root; runtime state stays in
+# results/ exactly as before.  TEL_DATA_DIR is a read-side override for
+# the versioned data tree, not a relocation of the job DB.
 DB_PATH = Path(os.environ.get("TEL_JOB_DB", str(ROOT / "results" / "jobs.sqlite3")))
 
 

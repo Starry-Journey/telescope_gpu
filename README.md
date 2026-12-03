@@ -65,6 +65,20 @@ cmake --build --preset linux-cuda
 ctest --preset linux-cuda --output-on-failure
 ```
 
+Linux 桌面（pip 安装，与 Windows Qt 桌面同一套 GUI；只做 HPC/计算时可装核心层）：
+
+```bash
+python3 -m venv ~/.venv/telescope && . ~/.venv/telescope/bin/activate
+pip install 'telescope-engineering[gui]'   # 纯计算层：pip install telescope-engineering
+telescope-gui                              # 与 Windows 桌面同一入口；--smoke-test 可无头自检
+TEL_DATA_DIR=/path/to/telescope_gpu/data telescope-gui  # 大体积 FEA/PSF 数据不在 wheel 内
+```
+
+随包只带 `data/zemax/*.json|csv`（约 32K，S/控制页必需）与 `data/fea_cases/manifest.json`；
+11 MB 的 `abaqus_*` CSV 与 5 MB 的 `data/psf/*.npy` 不打包，用 `TEL_DATA_DIR` 指向仓库或外部
+数据目录（详见 [`docs/WSL开发环境.md`](docs/WSL开发环境.md)）。真实运行截图见
+[`docs/figs/screenshots/`](docs/figs/screenshots/)（每张附同名 sidecar：运行参数/seed/数据标签）。
+
 环境版本、刻意不装的重复工具与排错见
 [`docs/WSL开发环境.md`](docs/WSL开发环境.md)；HPC/AI4S 差距与路线见
 [`docs/代码审阅-2026-11-22.md`](docs/代码审阅-2026-11-22.md)。

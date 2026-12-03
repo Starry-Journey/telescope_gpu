@@ -155,3 +155,74 @@ jobs:
           # telescope_gpu_tests is compile-only here: it closes the "test_cuda.cu
           # never compiled in CI" gap; execution still requires a GPU machine.
           cmake --build build-cuda -j2 --target telescope_cuda forward_generate inverse_solve telescope_gpu_tests
+
+  pip-package:
+    # WP7: prove the Linux pip path end to end -- fresh venv, install the
+    # wheel with the [gui,dev] extras, run the console script, then run the
+    # products core tests against the *installed* package (packaged data).
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system Qt/EGL libs for the offscreen import smoke
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1
+      - name: Fresh venv
+        run: python3 -m venv /tmp/pkgtest
+      - name: Install the wheel with GUI + dev extras
+        run: |
+          /tmp/pkgtest/bin/python -m pip install --upgrade pip
+          /tmp/pkgtest/bin/pip install '.[gui,dev]'
+      - name: Console-script smoke (headless products, no Qt import)
+        run: /tmp/pkgtest/bin/telescope-gui --smoke-test
+      - name: Installed Qt frontend imports (offscreen)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: /tmp/pkgtest/bin/telescope-gui --self-test
+      - name: Packaged data is present in the installed wheel
+        run: |
+          cd /tmp
+          /tmp/pkgtest/bin/python - <<'PY'
+          from pathlib import Path
+          from products.datapaths import data_root, data_path
+          for parts in (("zemax", "sensitivity_zemax.json"),
+                        ("zemax", "sensitivity_zemax_full.json"),
+                        ("fea_cases", "manifest.json")):
+              assert data_path(*parts).is_file(), parts
+          print("packaged data OK:", data_root())
+          PY
+      - name: Installed products core subset (packaged data, cwd=/tmp)
+        run: |
+          cd /tmp
+          # Core subset that only needs the packaged data (zemax JSON +
+          # fea manifest).  Tests that read the 11 MB Abaqus CSV exports are
+          # intentionally excluded: those files are not in the wheel
+          # (TEL_DATA_DIR is the supported path for them).
+          /tmp/pkgtest/bin/python -m unittest -v \
+            products.tests.test_datapaths \
+            products.tests.test_optics_golden \
+            products.tests.test_pd_terms \
+            products.tests.test_bounded_ls \
+            products.tests.test_control5.StackedControlTest \
+            products.tests.test_framework_service \
+            products.tests.test_sensitivity_measured \
+            products.tests.test_job_queue \
+            products.tests.test_zmx_layout \
+            products.tests.test_acquisition_mock \
+            products.tests.test_ccd_service \
+            products.tests.test_preprocess \
+            products.tests.test_pipeline \
+            products.tests.test_product_modules \
+            products.tests.test_zemax_fea
+      - name: TEL_DATA_DIR override wins over the packaged data
+        run: |
+          cd /tmp
+          TEL_DATA_DIR="$GITHUB_WORKSPACE/data" /tmp/pkgtest/bin/python - <<'PY'
+          import os
+          from products.datapaths import data_root, data_path
+          env = os.environ["TEL_DATA_DIR"]
+          assert str(data_root()) == env, (data_root(), env)
+          assert data_path("fea_cases").is_dir()
+          print("TEL_DATA_DIR OK:", data_root())
+          PY

@@ -43,6 +43,7 @@ nano.save
 
 # ---- docs figures are part of the deliverable ----
 !docs/figs/*.png
+!docs/figs/screenshots/*.png
 !packaging/windows/*.png
 
 # ---- Python ----
@@ -71,3 +72,6 @@ results/pipeline/
 results/bench/
 .env
 .aider*
+
+# pip editable-install artifact (WP7 packaging work)
+*.egg-info/
