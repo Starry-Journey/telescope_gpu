@@ -470,3 +470,306 @@ def sensitivity15(path: Optional[str] = None) -> dict:
                  "row norms by select_control_modes (WP3, decision D3/D4)"),
     }
 
+
+
+# ---------------------------------------------------------------------------
+# WP3 (决策 D3/D4): data-driven control-row selection out of the 12 measured
+# Noll modes + control15.  Selection criterion = ROW NORM ||S_15[i,:]||
+# (M2's control authority over that mode), never the measured amplitude:
+# a large-amplitude mode with a zero row has no M2 authority and would make
+# the stacked matrix singular (D4-①).  Ties are broken by the project's
+# historical slot order so the current data reproduces A=[S_Z; P]
+# bit-for-bit (N7/N8 tie -> [N4, N8, N7]).
+# ---------------------------------------------------------------------------
+#: slot order per types.hpp kZernikeNoll (slot i holds Noll kZernikeNoll[i]);
+#: used only as the deterministic tie-break, never for physics.
+_NOLL_TO_SLOT = {2: 0, 3: 1, 4: 2, 5: 3, 6: 4, 9: 5, 8: 6, 7: 7}
+DEFAULT_COND_LIMIT = 1.0e4
+
+
+def _slot_order(label: str) -> int:
+    noll = int(label[1:])
+    return _NOLL_TO_SLOT.get(noll, 100 + noll)
+
+
+def _tie_cluster_norms(norms: dict) -> list:
+    """Norm values grouped into tie clusters (1e-9 relative)."""
+    vals = sorted(norms.values(), reverse=True)
+    clusters = []
+    for v in vals:
+        if clusters and abs(v - clusters[-1][-1]) <= 1e-9 * max(1.0, abs(v)):
+            clusters[-1].append(v)
+        else:
+            clusters.append([v])
+    return clusters
+
+
+def build_s15_from_full(path: Optional[str] = None) -> tuple:
+    """Assemble the 12x5 S_15 view from the measured full.json (WP2 self-check).
+
+    Rows follow NOLL15_TARGETS order; S_Z rows (Z4, Z8, Z9 engineering order)
+    land on (N4, N8, N7), S_astig rows (Z5, Z6) on (N5, N6), the modes without
+    a measurement channel stay zero rows.  Returns (S15, P, doc).
+    """
+    full = load_full_sensitivity(path)
+    if full is None:
+        raise FileNotFoundError(
+            f"missing {FULL_S_PATH}; run scripts/zos_s_full.py first")
+    s15 = np.zeros((12, 5))
+    for lab, row in zip(("N4", "N8", "N7"), full["S_Z"]):
+        s15[NOLL15_TARGETS.index(lab)] = row
+    for lab, row in zip(("N5", "N6"), full["S_astig"]):
+        s15[NOLL15_TARGETS.index(lab)] = row
+    return s15, full["P"], full["doc"]
+
+
+def select_control_modes(S15: Optional[Sequence[Sequence[float]]] = None,
+                         pointing: Optional[Sequence[Sequence[float]]] = None,
+                         threshold: float = 0.05, max_modes: int = 3,
+                         cond_limit: float = DEFAULT_COND_LIMIT,
+                         previous_selection: Optional[Sequence[str]] = None,
+                         path15: Optional[str] = None) -> dict:
+    """Pick the strongest-authority wavefront rows and stack them with P.
+
+    Returns the selected labels (norm-descending, slot-order tie-break), the
+    5x5 stacked matrix [S_rows; P], rank/cond, the norm ranking and a
+    ``near_tie`` flag (a next candidate within 5% of the cutoff — D4-③'s
+    hysteresis monitor; with ``previous_selection`` the previous pick wins
+    such a tie to avoid flapping between S_15 calibration updates).
+
+    rank != 5 or cond > cond_limit triggers the D4 fallback: the lowest-norm
+    selected mode is replaced by the next candidate until the check passes or
+    the candidate pool is exhausted (then ok=False with the attempt log).
+    """
+    if S15 is None or pointing is None:
+        if path15 is not None:
+            # path15 points at a full15 file -> the 12x5 loader, NOT the 3x5 one.
+            f15 = load_sensitivity15(path15)
+            s15, pt, _doc = f15["S_Z15"], f15["P"], f15["doc"]
+        else:
+            s15, pt, _doc = build_s15_from_full()
+    else:
+        s15 = np.asarray(S15, dtype=float)
+        pt = np.asarray(pointing, dtype=float)
+        _doc = {}
+    if s15.shape != (12, 5):
+        raise ValueError("S15 must be 12x5")
+    if pt.shape != (2, 5):
+        raise ValueError("pointing must be 2x5")
+    if not (0.0 < float(threshold) <= 1.0):
+        raise ValueError("threshold must be in (0, 1]")
+    if int(max_modes) < 1 or 12 - int(max_modes) < 2:
+        raise ValueError("max_modes must leave the 2 pointing rows a square "
+                         "stack: 1 <= max_modes <= 10")
+
+    norms = {t: float(np.linalg.norm(s15[i]))
+             for i, t in enumerate(NOLL15_TARGETS)}
+    gmax = max(norms.values())
+    if gmax <= 0.0:
+        raise ValueError("S15 has no controllable mode (all rows zero)")
+    threshold_abs = float(threshold) * gmax
+
+    def order_key(label):
+        return (-norms[label], _slot_order(label))
+
+    candidates = [t for t in NOLL15_TARGETS if norms[t] >= threshold_abs]
+    if not candidates:
+        raise ValueError("no mode reaches the selection threshold "
+                         f"({threshold_abs:.6g}); nothing controllable")
+    candidates.sort(key=order_key)
+    # D4 fallback pool: ANY measured mode with a nonzero row may be pulled in
+    # when the default selection fails rank/cond (rank rescue matters more
+    # than threshold cosmetics); ordered strongest-first.
+    rescue_pool = [t for t in NOLL15_TARGETS
+                   if norms[t] > 0.0 and t not in candidates]
+    rescue_pool.sort(key=order_key)
+
+    # D4-③ hysteresis: a near-tie (within 5%) straddling the max_modes cap
+    # keeps the previously selected mode, so an S_15 calibration update cannot
+    # flap the control-row set between two equally good choices.
+    near_tie = False
+    k = int(max_modes)
+    if len(candidates) > k:
+        # D4-③: flag a near-tie (5% band) straddling the max_modes cap; with
+        # previous_selection the earlier pick wins the boundary to avoid
+        # flapping between S_15 calibration updates.
+        cut, nxt = candidates[k - 1], candidates[k]
+        near_tie = (norms[cut] - norms[nxt]) <= 0.05 * norms[cut]
+        if (near_tie and previous_selection
+                and nxt in previous_selection and cut not in previous_selection):
+            candidates[k - 1], candidates[k] = nxt, cut
+
+    def stack_of(selected):
+        rows = [s15[NOLL15_TARGETS.index(t)] for t in selected]
+        return np.vstack([np.asarray(rows, dtype=float), pt])
+
+    def check(mat):
+        sv = np.linalg.svd(mat, compute_uv=False)
+        rank = int(np.sum(sv > 1e-10 * max(float(sv[0]), 1e-12)))
+        cond = float(sv[0] / sv[-1]) if sv[-1] > 0 else math.inf
+        return rank, cond, sv
+
+    attempts = []
+    selected = list(candidates[:k])
+    # 5x5 stack needs exactly k wavefront rows + 2 pointing rows: if the
+    # threshold candidates are fewer, fill from the rescue pool (strongest
+    # first) and say so; a stack with fewer rows is not square and would
+    # lose the unique-u property (D3).
+    rescue_used = False
+    while len(selected) < k and rescue_pool:
+        selected.append(rescue_pool.pop(0))
+        rescue_used = True
+    pool = list(candidates[k:]) + rescue_pool
+    while True:
+        mat = stack_of(selected)
+        rank, cond, sv = check(mat)
+        attempts.append({"selected": list(selected), "rank": rank,
+                         "condition": cond})
+        if rank == mat.shape[0] and cond <= float(cond_limit):
+            ok = True
+            break
+        if not pool:
+            ok = False
+            break
+        # D4 fallback: drop the weakest selected mode, try the next candidate.
+        weakest = min(selected, key=lambda t: norms[t])
+        selected.remove(weakest)
+        selected.append(pool.pop(0))
+        selected.sort(key=order_key)
+
+    result = {
+        "selected": selected,
+        "selected_norms": {t: norms[t] for t in selected},
+        "stacked": mat.tolist(),
+        "rank": rank,
+        "condition": cond,
+        "singular_values": sv.tolist(),
+        "row_norms": norms,
+        "threshold_abs": threshold_abs,
+        "near_tie": near_tie,
+        "rescue_used": rescue_used,
+        "attempts": attempts,
+        "ok": ok,
+        "targets": list(NOLL15_TARGETS),
+        "control_names": CONTROL_NAMES,
+        "control_units": CONTROL_UNITS,
+        "source": "zemax-zos-api",
+        "label": "EXTERNAL-CHECK",
+        "note": ("data-driven row selection (D3/D4): row-norm threshold "
+                 f"{threshold:.0%} of max, top {max_modes} modes, slot-order "
+                 "tie-break; rescue pool/fallback engaged as needed"
+                 if ok else
+                 "no mode combination satisfied rank/cond limits"),
+    }
+    if _doc:
+        result["zmx"] = _doc.get("zmx", "")
+    return result
+
+
+def control15(a_full12: Sequence[float],
+              theta_target: Sequence[float] = (0.0, 0.0),
+              mode_targets: Optional[Sequence[float]] = None,
+              threshold: float = 0.05, max_modes: int = 3,
+              cond_limit: float = DEFAULT_COND_LIMIT,
+              use_bounds: bool = True,
+              lower: Optional[Sequence[float]] = None,
+              upper: Optional[Sequence[float]] = None,
+              path15: Optional[str] = None) -> dict:
+    """Compensate a measured 12-mode state through the auto-selected 5x5 stack.
+
+    Semantics follow the lsq 补偿约定: solve [S_rows; P] u = b with
+    b = [mode_target_i − a_i (selected rows); theta_target], i.e. drive the
+    selected measured modes to their targets (default 0) while holding the
+    pointing command.  ``a_full12`` is in NOLL15_TARGETS order (waves).
+
+    Unselected measured modes are never dropped (D4-⑤): they come back in the
+    ``routing`` table with amplitude, row norm and attribution —
+    ``insensitive`` (row norm below the selection threshold), ``alignment``
+    (N5/N6 astigmatism -> 装调), ``background`` (Noll >= 9 -> FEA/背景),
+    ``unselected`` otherwise.
+    """
+    a = np.asarray(a_full12, dtype=float).reshape(-1)
+    if a.size != 12:
+        raise ValueError("a_full12 must have 12 values (Noll 4..15)")
+    if not np.all(np.isfinite(a)):
+        raise ValueError("a_full12 contains non-finite values")
+    theta = np.asarray(theta_target, dtype=float).reshape(-1)
+    if theta.size != 2:
+        raise ValueError("theta_target must have 2 values (theta_x, theta_y)")
+
+    sel = select_control_modes(threshold=threshold, max_modes=max_modes,
+                               cond_limit=cond_limit, path15=path15)
+    if not sel["ok"]:
+        return {"ok": False, "selection": sel,
+                "note": "selection failed rank/cond checks; nothing solved",
+                "source": "zemax-zos-api", "label": "EXTERNAL-CHECK"}
+
+    if path15 is not None:
+        s15 = np.asarray(load_sensitivity15(path15)["S_Z15"], dtype=float)
+    else:
+        s15, _pt, _doc = build_s15_from_full()
+    labels = sel["selected"]
+    rows = [s15[NOLL15_TARGETS.index(t)] for t in labels]
+    A = np.asarray(sel["stacked"], dtype=float)
+    mt = np.zeros(len(labels)) if mode_targets is None else \
+        np.asarray(mode_targets, dtype=float).reshape(-1)
+    if mt.size != len(labels):
+        raise ValueError("mode_targets must match the selected mode count")
+    b = np.concatenate([mt - a[[NOLL15_TARGETS.index(t) for t in labels]],
+                        theta])
+    lo = np.asarray(lower if lower is not None else LOWER, dtype=float)
+    hi = np.asarray(upper if upper is not None else UPPER, dtype=float)
+    if lo.size != 5 or hi.size != 5:
+        raise ValueError("bounds must have 5 values")
+    if use_bounds:
+        u, bls_info = bounded_least_squares(A, b, lo, hi)
+        active = int(bls_info["n_active"])
+    else:
+        u = np.linalg.solve(A, b)
+        active = 0
+    pred = A @ u
+    residual = pred - b
+
+    threshold_abs = float(sel["threshold_abs"])
+    routing = []
+    for i, t in enumerate(NOLL15_TARGETS):
+        if t in labels:
+            continue
+        norm = float(sel["row_norms"][t])
+        # 口径 v2 归属优先级：像散 (N5/N6) 永远是装调项（M2 不敏感不影响
+        # 它的归属）；Noll>=9 是 FEA/背景项；其余未达阈值的是灵敏度不足。
+        if t in ("N5", "N6"):
+            attr = "alignment"
+        elif int(t[1:]) >= 9:
+            attr = "background"
+        elif norm < threshold_abs:
+            attr = "insensitive"
+        else:
+            attr = "unselected"
+        routing.append({"mode": t, "amplitude_waves": float(a[i]),
+                        "row_norm": norm, "attribution": attr})
+
+    return {
+        "ok": True,
+        "u": u.tolist(),
+        "selected": labels,
+        "target": b.tolist(),
+        "predicted": pred.tolist(),
+        "residual": residual.tolist(),
+        "wavefront_residual_waves": float(np.linalg.norm(residual[:3])),
+        "pointing_residual_arcsec": float(np.linalg.norm(residual[3:])),
+        "rank": int(sel["rank"]),
+        "condition": float(sel["condition"]),
+        "unique_solution": sel["rank"] == 5,
+        "active_constraints": active,
+        "near_tie": bool(sel["near_tie"]),
+        "routing": routing,
+        "targets": list(labels) + ["theta_x", "theta_y"],
+        "control_names": CONTROL_NAMES,
+        "control_units": CONTROL_UNITS,
+        "source": "zemax-zos-api",
+        "label": "EXTERNAL-CHECK",
+        "note": ("control15: data-driven selected rows + pointing, unique u "
+                 "(口径 v2 point 6); unselected modes routed, not dropped"),
+    }
+
