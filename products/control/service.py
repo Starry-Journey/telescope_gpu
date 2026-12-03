@@ -547,7 +547,13 @@ def select_control_modes(S15: Optional[Sequence[Sequence[float]]] = None,
             f15 = load_sensitivity15(path15)
             s15, pt, _doc = f15["S_Z15"], f15["P"], f15["doc"]
         else:
-            s15, pt, _doc = build_s15_from_full()
+            # 默认源：实测 S_15（zos_s_full15.py，12 行全模态）优先；未测量
+            # 时回退到 3x5+S_astig 装配视图（N4/N8/N7 行与实测逐位一致）。
+            f15 = load_sensitivity15()
+            if f15 is not None:
+                s15, pt, _doc = f15["S_Z15"], f15["P"], f15["doc"]
+            else:
+                s15, pt, _doc = build_s15_from_full()
     else:
         s15 = np.asarray(S15, dtype=float)
         pt = np.asarray(pointing, dtype=float)
@@ -707,7 +713,11 @@ def control15(a_full12: Sequence[float],
     if path15 is not None:
         s15 = np.asarray(load_sensitivity15(path15)["S_Z15"], dtype=float)
     else:
-        s15, _pt, _doc = build_s15_from_full()
+        f15 = load_sensitivity15()
+        if f15 is not None:
+            s15 = np.asarray(f15["S_Z15"], dtype=float)
+        else:
+            s15, _pt, _doc = build_s15_from_full()
     labels = sel["selected"]
     rows = [s15[NOLL15_TARGETS.index(t)] for t in labels]
     A = np.asarray(sel["stacked"], dtype=float)

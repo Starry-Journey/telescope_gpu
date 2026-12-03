@@ -9,6 +9,7 @@ import numpy as np
 from products.control.service import (CONTROL_NAMES, NOLL15_TARGETS,
                                       build_s15_from_full, control15,
                                       load_full_sensitivity,
+                                      load_sensitivity15,
                                       select_control_modes)
 
 
@@ -54,6 +55,25 @@ class SelectionSelfCheckTest(unittest.TestCase):
         self.assertAlmostEqual(sel["selected_norms"]["N4"], 23.284178, places=5)
         self.assertAlmostEqual(sel["selected_norms"]["N8"],
                                sel["selected_norms"]["N7"], places=9)
+
+    def test_real_full15_selection_matches_a(self):
+        # 实测 S_15（zos_s_full15.py，EXTERNAL-CHECK）：选行与堆叠必须与
+        # 现行 A=[S_Z;P] 逐位一致（两次独立测量已证实逐位可复现），且
+        # N11 球差行 0.176 < 阈值 → 路由为背景项而非控制行。
+        f15 = load_sensitivity15()
+        if f15 is None:
+            self.skipTest("real S_15 not measured yet")
+        self.assertEqual(f15["doc"]["label"], "EXTERNAL-CHECK")
+        sel = select_control_modes()
+        self.assertTrue(sel["ok"])
+        self.assertEqual(sel["selected"], ["N4", "N8", "N7"])
+        self.assertTrue(np.array_equal(np.asarray(sel["stacked"]),
+                                       load_full_sensitivity()["A"]),
+                        "stack from the real 12-row S_15 must equal A")
+        self.assertAlmostEqual(sel["row_norms"]["N11"], 0.176276, places=5)
+        res = control15([0.0] * 12)
+        routing = {r["mode"]: r for r in res["routing"]}
+        self.assertEqual(routing["N11"]["attribution"], "background")
 
     def test_assembled_s15_rows_match_source(self):
         s15, p, _ = build_s15_from_full()
@@ -154,17 +174,17 @@ class Control15Test(unittest.TestCase):
         # N9（Noll>=9）→ 背景项：即使行范数为 0（M2 无权威），归属仍是
         # FEA/背景——路由语义回答“谁来处理”，行范数字段回答“M2 能否动”。
         self.assertEqual(routing["N9"]["attribution"], "background")
-        self.assertAlmostEqual(routing["N9"]["row_norm"], 0.0)
+        # 实测 S_15 的三叶草行有极小残响应（6.6e-5，非严格零）
+        self.assertLess(routing["N9"]["row_norm"], 1e-3)
         self.assertAlmostEqual(routing["N9"]["amplitude_waves"], 0.8)
         # N5/N6（像散）→ 装调；N11..N15（Noll>=9）→ 背景（口径 v2 验收：
         # “Z5/Z6→装调、j≥9→背景”，灵敏度信息在 row_norm 字段）
         self.assertEqual(routing["N5"]["attribution"], "alignment")
         self.assertEqual(routing["N6"]["attribution"], "alignment")
         self.assertEqual(routing["N11"]["attribution"], "background")
-        # full.json 只含 S_Z(3 行)+S_astig(2 行)：N11..N15 在 12 行视图里是
-        # 零行（N11≈0.176 waves/mm 的 raw 探针记录未入 full.json，真实 S_15
-        # 由 WP2 的 zos_s_full15.py 回填）。
-        self.assertAlmostEqual(routing["N11"]["row_norm"], 0.0, places=12)
+        # 实测 S_15（zos_s_full15.py）回填后 N11 球差行 = 0.176 waves/mm：
+        # 真实、小于阈值 1.164，路由为背景项，行范数字段如实携带。
+        self.assertAlmostEqual(routing["N11"]["row_norm"], 0.176276, places=5)
 
     def test_control15_insensitive_routing_synthetic(self):
         # 灵敏度不足标签：Noll<9、非像散、行范数低于阈值（合成数据才能
