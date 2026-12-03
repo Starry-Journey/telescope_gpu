@@ -71,6 +71,13 @@ int main(int argc, char** argv) {
         std::printf("final cost = %.6e (cost(true) = %.6e, evaluations = %lld)\n",
                     result.cost, result.cost_true, result.evaluations);
 
+        std::printf("stop reason = %s | zero_baseline = %d | gradient_stationary = %d\n",
+                    result.stop_reason.c_str(),
+                    result.zero_baseline ? 1 : 0,
+                    result.gradient_stationary ? 1 : 0);
+        std::printf("residual RMS = %.3e vs noise floor (source-free) = %.3e\n",
+                    result.residual_rms, result.noise_floor_rms);
+
         if (result.pseudo_solution) {
             std::printf("\nWARNING: final cost 比 cost(true) 低超过 1%%。\n"
                         "正向模型与反演变量集合不一致，结果是伪解。\n"
@@ -80,6 +87,10 @@ int main(int argc, char** argv) {
             std::printf("\nWARNING: final cost 比 cost(true) 高超过 1%%。\n"
                         "优化器没有收敛到真解（起点不足 / 粗搜预算截断 / 触边），\n"
                         "此时系数误差主要来自优化器，不能当作模型误差。\n");
+        }
+        if (result.zero_baseline) {
+            std::printf("note: cost(true) 在舍入底（无噪声仿真），双向代价门关闭，\n"
+                        "收敛质量由波前 RMS / 梯度平稳性 / 残差-噪声比判据承担。\n");
         }
 
         // 兼容旧版可视化脚本：6 个数字，一行。
@@ -119,6 +130,11 @@ int main(int argc, char** argv) {
             std::fprintf(fp, "cost_final %.6e\n", result.cost);
             std::fprintf(fp, "pseudo_solution %d\n", result.pseudo_solution ? 1 : 0);
             std::fprintf(fp, "underfit_solution %d\n", result.underfit_solution ? 1 : 0);
+            std::fprintf(fp, "zero_baseline %d\n", result.zero_baseline ? 1 : 0);
+            std::fprintf(fp, "gradient_stationary %d\n", result.gradient_stationary ? 1 : 0);
+            std::fprintf(fp, "stop_reason %s\n", result.stop_reason.c_str());
+            std::fprintf(fp, "residual_rms %.6e\n", result.residual_rms);
+            std::fprintf(fp, "noise_floor_rms %.6e\n", result.noise_floor_rms);
             std::fprintf(fp, "wavefront_rms_lambda %.6f\n", result.wavefront_rms);
             std::fprintf(fp, "# slot noll truth recovered error\n");
             for (int k : active) {

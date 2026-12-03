@@ -103,6 +103,14 @@ Solution PhaseDiversityInverseSolver::solve(const Observation& observation,
         out.diagnostics["wavefront_rms"] = r.wavefront_rms;
         out.diagnostics["pseudo_solution"] = r.pseudo_solution ? 1.0 : 0.0;
         out.diagnostics["underfit_solution"] = r.underfit_solution ? 1.0 : 0.0;
+        // WP4: 零基线时双向代价门关闭，调用方应看 stop_reason/gradient_stationary。
+        out.diagnostics["zero_baseline"] = r.zero_baseline ? 1.0 : 0.0;
+        out.diagnostics["gradient_stationary"] = r.gradient_stationary ? 1.0 : 0.0;
+        out.diagnostics["residual_rms"] = r.residual_rms;
+        out.diagnostics["noise_floor_rms"] = r.noise_floor_rms;
+        out.diagnostics["stop_reason_code"] =
+            r.stop_reason == "converged_combined" ? 0.0
+            : (r.stop_reason == "maxeval" ? 1.0 : 2.0);
 
         const auto& active = telescope::active_zernike_indices();
         out.values.clear();

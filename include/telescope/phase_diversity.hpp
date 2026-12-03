@@ -60,6 +60,12 @@ struct SolveOptions {
     ZernikeBounds bounds = ZernikeBounds::default_bounds();
     // 库默认不打印；app 显式打开。避免库在被复用时污染调用方 stdout。
     bool verbose = false;
+    // WP4 组合收敛判据（精修阶段，objective 内实现）：判据 A（滑动窗口
+    // K=5 次残差相对改善 ≤ ftol_rel）与判据 B（参数增量 ‖Δx‖∞ ≤
+    // xtol_abs）同时满足 → 抛 nlopt::forced_stop 优雅终止并保留当前最优。
+    // 判据 C（maxeval 硬上限）仍由 nlopt 自带。默认开启；测试置 false 可
+    // 跑"判据关闭"的基线，做评估次数对照（≤110% 断言）。
+    bool combined_stop = true;
 };
 
 struct SolveResult {
@@ -76,10 +82,31 @@ struct SolveResult {
     // 本来就会让代价略微下降。该诊断来自原始项目，保留并做成显式字段。
     bool pseudo_solution = false;
     // 与 pseudo_solution 对称的方向（D3）：若 final cost 比 cost(true) 高
-    // 超过 1%，说明优化器没有落到真解附近（起点不足 / 粗搜预算被截断 /
-    // 解触到边界）。此时系数误差主要由优化器解释，不能当作模型误差。
+    // 超过 1%（且带绝对下限，见下），说明优化器没有落到真解附近（起点
+    // 不足 / 粗搜预算被截断 / 触边）。此时系数误差主要由优化器解释，不能
+    // 当作模型误差。
     bool underfit_solution = false;
+    // WP4 P0-1：零代价基线。无噪声仿真里 cost(true) 本身就在 fp32 舍入底
+    // （≈0），此时"final cost 高于 cost(true) 1%"没有意义——任何有限代价
+    // 都会触发欠拟合误报（gpu_unit 红灯的根源）。abs_floor =
+    // max(1e-12, 1e-6·cost_zero)：cost(true) 低于该地板时记 zero_baseline
+    // = true，双向代价门（伪解/欠拟合）都关闭，只保留波前 RMS 等物理判据。
+    bool zero_baseline = false;
+    // WP4 事后物理判据②：终点梯度∞范数（中心差分，3 维共 ≤6 次评估）
+    // ≤ 1e-3 时记 true。BOBYQA 无显式梯度，这是收敛质量的独立旁证；参考
+    // 字段，不做硬门。
+    bool gradient_stationary = false;
+    // WP4 事后物理判据③的参考字段：final cost 换算的残差 RMS
+    // （sqrt(cost / 总像素数)）与数据帧无源区估计的噪声底 RMS（方差传播，
+    // 扣星点半径 5 px）。二者同量纲可直接比较；参考字段，不做硬门。
+    float residual_rms = 0.0f;
+    float noise_floor_rms = 0.0f;
+    // WP4：精修终止原因。converged_combined = 组合判据 A+B（或等价的
+    // nlopt 原生 ftol/xtol）触发；maxeval = 预算耗尽；forced = 其它强制
+    // 停止（数值故障等）。多起点精修时记录产生 best_global 那一次的原因。
+    std::string stop_reason;
     // 整个 solve() 期间调用正向模型的次数，用于性能/收敛分析。
+    // （WP4 起包含终点梯度中心差分的 ≤6 次探针。）
     long long evaluations = 0;
 };
 
