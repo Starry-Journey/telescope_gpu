@@ -21,13 +21,13 @@ Module map (former desktop/gui.py line ranges):
     desktop/ui/tab_fea.py        TabFEA   ③B FEA/66 项             (836-1040)
     desktop/ui/tab_zmx.py        TabZMX   ③A ZMX                  (1042-1110)
     desktop/ui/tab_ctrl.py       TabCtrl  ③C S/控制                (1112-1194)
-    desktop/ui/tab_demo.py       TabDemo  ④ 演示                   (1196-1226)
+    desktop/ui/tab_state.py      TabState ⑤ 状态模型 / 真值链     (post-WP7)
+    desktop/ui/tab_demo.py       TabDemo  ⑥ 演示                   (1196-1226)
 
 Services are imported lazily (inside the methods that use them) so the window
-opens fast and PyInstaller can keep the same service modules as the Web path.
-matplotlib likewise stays lazily imported with the Agg backend.
+opens fast; matplotlib likewise stays lazily imported with the Agg backend.
 
-Tabs: CCD/PSF, PD, FEA/66-term, ZMX, S/control, demo.
+Tabs: CCD/PSF, PD, FEA/66-term, ZMX, S/control, state model/truth chain, demo.
 """
 from __future__ import annotations
 
@@ -58,6 +58,7 @@ from desktop.ui.tab_pd import TabPD  # noqa: E402,F401
 from desktop.ui.tab_fea import TabFEA  # noqa: E402,F401
 from desktop.ui.tab_zmx import TabZMX  # noqa: E402,F401
 from desktop.ui.tab_ctrl import TabCtrl  # noqa: E402,F401
+from desktop.ui.tab_state import TabState  # noqa: E402,F401
 from desktop.ui.tab_demo import TabDemo  # noqa: E402,F401
 
 __all__ = [
@@ -72,11 +73,11 @@ __all__ = [
     "_writable_dir", "_default_export_dir",
     # mixins (composition pieces of QtApp)
     "AppShell", "ExportActions",
-    "TabCCD", "TabPD", "TabFEA", "TabZMX", "TabCtrl", "TabDemo",
+    "TabCCD", "TabPD", "TabFEA", "TabZMX", "TabCtrl", "TabState", "TabDemo",
 ]
 
 
-class QtApp(TabCCD, TabPD, TabFEA, TabZMX, TabCtrl, TabDemo,
+class QtApp(TabCCD, TabPD, TabFEA, TabZMX, TabCtrl, TabState, TabDemo,
             ExportActions, AppShell, QMainWindow):
     """Composition root: window shell + per-tab mixins (see desktop/ui/).
 

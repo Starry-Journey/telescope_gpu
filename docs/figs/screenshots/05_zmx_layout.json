@@ -1,6 +1,6 @@
 {
   "generator": "scripts/capture_screenshots.py",
-  "captured_at_utc": "2026-12-03T05:37:25+00:00",
+  "captured_at_utc": "2026-12-24T14:39:38+00:00",
   "platform": {
     "system": "Linux",
     "qt_qpa_platform": "offscreen",
@@ -14,7 +14,7 @@
     "env": {
       "QT_QPA_PLATFORM": "offscreen",
       "TEL_DATA_DIR": "",
-      "TEL_ZMX": "***"
+      "TEL_ZMX": ""
     }
   },
   "window": {
@@ -25,52 +25,29 @@
   "image": {
     "width": 1532,
     "height": 933,
-    "bytes": 186343
+    "bytes": 138076
   },
   "tab": {
     "index": 3,
     "title": "③A ZMX"
   },
-  "description": "ZMX 布局：光路 2D 剖面 + 3D 渲染（真实 ZMX 处方由 GUI 解析并渲染）",
+  "description": "ZMX 布局：内置 3 面示例处方的 2D 剖面 + 3D 渲染（本机未提供专有 ZMX；走真实 GUI 解析与渲染路径）",
   "parameters": {
-    "zmx_supplied": true,
-    "zmx_path": "***",
-    "surface_count": 8,
-    "aperture_mm": 2500.0,
-    "stop": 2,
+    "zmx_supplied": false,
+    "zmx_path": "example (built-in 3-surface prescription)",
+    "surface_count": 3,
+    "aperture_mm": 200.0,
+    "stop": 1,
     "wavelengths_um": [
-      0.4,
-      0.5,
-      0.6328,
-      0.7,
-      0.8,
-      0.9,
-      1.0,
-      1.1,
-      7.0,
-      5.0,
-      3.0,
-      0.55,
-      0.55,
-      0.55,
-      0.55,
-      0.55,
-      0.55,
-      0.55,
-      0.55,
-      0.55,
-      0.55,
-      0.55,
-      0.55,
       0.55
     ]
   },
   "seed": null,
   "data_labels": [
-    "EXTERNAL-CHECK"
+    "SYNTHETIC-VALIDATED"
   ],
   "data_sources": [
-    "***",
+    "EXAMPLE (not the proprietary 2.5 m ZMX)",
     "products.zemax.zmx_parser -> products.zemax.layout (real GUI worker task zmx_layout)"
   ]
 }

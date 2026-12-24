@@ -547,8 +547,9 @@ def select_control_modes(S15: Optional[Sequence[Sequence[float]]] = None,
             f15 = load_sensitivity15(path15)
             s15, pt, _doc = f15["S_Z15"], f15["P"], f15["doc"]
         else:
-            # 默认源：实测 S_15（zos_s_full15.py，12 行全模态）优先；未测量
-            # 时回退到 3x5+S_astig 装配视图（N4/N8/N7 行与实测逐位一致）。
+            # 默认源：外部核对 S_15（zos_s_full15.py，EXTERNAL-CHECK，12 行
+            # 全模态）优先；文件缺失时回退到 3x5+S_astig 装配视图
+            # （N4/N8/N7 行与 S_15 逐位一致）。
             f15 = load_sensitivity15()
             if f15 is not None:
                 s15, pt, _doc = f15["S_Z15"], f15["P"], f15["doc"]

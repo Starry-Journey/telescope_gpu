@@ -15,6 +15,7 @@ a = Analysis(
     datas=[
         (os.path.join(ROOT, 'configs'), 'configs'),
         (os.path.join(ROOT, 'data/zemax'), 'data/zemax'),
+        (os.path.join(ROOT, 'data/state_model'), 'data/state_model'),
         (os.path.join(ROOT, 'data/fea_cases'), 'data/fea_cases'),
     ],
     hiddenimports=hiddenimports,

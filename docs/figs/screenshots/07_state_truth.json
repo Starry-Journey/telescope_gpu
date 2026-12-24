@@ -1,0 +1,74 @@
+{
+  "generator": "scripts/capture_screenshots.py",
+  "captured_at_utc": "2026-12-24T14:39:38+00:00",
+  "platform": {
+    "system": "Linux",
+    "qt_qpa_platform": "offscreen",
+    "pyside6": "6.9.3",
+    "python": "3.12.3"
+  },
+  "run": {
+    "argv": [
+      "scripts/capture_screenshots.py"
+    ],
+    "env": {
+      "QT_QPA_PLATFORM": "offscreen",
+      "TEL_DATA_DIR": "",
+      "TEL_ZMX": ""
+    }
+  },
+  "window": {
+    "width": 1532,
+    "height": 933
+  },
+  "file": "07_state_truth.png",
+  "image": {
+    "width": 1532,
+    "height": 933,
+    "bytes": 177593
+  },
+  "tab": {
+    "index": 5,
+    "title": "⑤ 状态模型 / 真值链"
+  },
+  "description": "状态模型 / 真值链：a_i(h,ΔT) 预测与 SIM-TRUTH 真值在 DoE 节点对比；非实测标定（D7 caveat 与 holdout 门限见日志）",
+  "parameters": {
+    "h_deg": 30.0,
+    "dT": 0.0,
+    "case": "h030_dT+00",
+    "model_label": "SIM-TRUTH",
+    "features": [
+      "1",
+      "cos_h",
+      "sin_h",
+      "dT"
+    ],
+    "prediction_keys": [
+      "N4",
+      "N5",
+      "N6",
+      "N7",
+      "N8",
+      "N9",
+      "N10",
+      "N11",
+      "N12",
+      "N13",
+      "N14",
+      "N15"
+    ],
+    "truth_at_doe_node": true,
+    "holdout_max_abs_err_waves": 0.002324904745684784,
+    "d7_verdict": "NOT antisymmetric: the even part of the +/-20 K pair reaches 36% of the odd part at the full-figure level, so D7 is NOT confirmed by this thermal pair",
+    "state_log": "工况 h=30.000°  ΔT=0.000 K  grad_t=0.000\ncase=h030_dT+00  model=a_i = A + B cos h + C sin h + D dT + E gradT + drift  label=SIM-TRUTH  features=['1', 'cos_h', 'sin_h', 'dT']\nprediction={'N4': -0.02078429, 'N5': -0.01246129, 'N6': -0.01045229, 'N7': 0.00045035, 'N8': 0.00049526, 'N9': -0.00553955, 'N10': -0.00554563, 'N11': -0.00528491, 'N12': 0.00030967, 'N13': 0.00029293, 'N14': 0.00013088, 'N15': 2e-08}\ntruth={'N4': -0.02078429, 'N5': -0.01013638, 'N6': -0.01045228, 'N7': 0.00045035, 'N8': 0.00049525, 'N9': -0.00553955, 'N10': -0.00554564, 'N11': -0.00528491, 'N12': 0.00030968, 'N13': 0.00023826, 'N14': 0.00013088, 'N15': 1e-08}\nmax_abs_err=2.324906e-03 waves  mean_abs_err=1.983014e-04 waves\nN4 pred=-2.078429e-02 truth=-2.078429e-02 err=1.914e-09\nN5 pred=-1.246129e-02 truth=-1.013638e-02 err=2.325e-03\nN6 pred=-1.045229e-02 truth=-1.045228e-02 err=5.957e-09\nN7 pred=+4.503508e-04 truth=+4.503500e-04 err=7.562e-10\nN8 pred=+4.952602e-04 truth=+4.952500e-04 err=1.020e-08\nN9 pred=-5.539550e-03 truth=-5.539550e-03 err=7.277e-11\nN10 pred=-5.545634e-03 truth=-5.545640e-03 err=6.416e-09\nN11 pred=-5.284911e-03 truth=-5.284910e-03 err=8.447e-10\nN12 pred=+3.096738e-04 truth=+3.096800e-04 err=6.207e-09\nN13 pred=+2.929278e-04 truth=+2.382600e-04 err=5.467e-05\nN14 pred=+1.308805e-04 truth=+1.308800e-04 err=5.420e-10\nN15 pred=+1.933793e-08 truth=+1.000000e-08 err=9.338e-09\ncondition=163.105  ht_correlation=0.0000  well_conditioned=True\n结果已写入 last_state，可在 ③C 选择“状态模型预测”作为 control15 的 a_full12。"
+  },
+  "seed": null,
+  "data_labels": [
+    "SIM-TRUTH"
+  ],
+  "data_sources": [
+    "data/state_model/state_model.json (SIM-TRUTH)",
+    "data/state_model/grid_sag_truth_chain.json (SIM-TRUTH truth chain)",
+    "products.state_model.predict"
+  ]
+}

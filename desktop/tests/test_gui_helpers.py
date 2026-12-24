@@ -54,6 +54,31 @@ class ExportPathTest(unittest.TestCase):
             self.assertIn("failed_files", manifest)
         w.close()
 
+    def test_post_wp7_tabs_and_export(self):
+        from desktop.gui import QtApp
+        app = QApplication.instance() or QApplication([])
+        w = QtApp(startup_t0=None)
+        labels = [w.tabs.tabText(i) for i in range(w.tabs.count())]
+        self.assertEqual(labels, ["① CCD / PSF", "② 相位差反演", "③B FEA / 66 项",
+                                  "③A ZMX", "③C S / 控制", "⑤ 状态模型 / 真值链",
+                                  "⑥ 演示"])
+        with tempfile.TemporaryDirectory() as td:
+            w.last_s15 = {"s": {"matrix": []}, "selection": {"selected": ["N4"]}}
+            w.last_control15 = {"ok": True, "selected": ["N4"]}
+            w.last_state = {"case": "h030_dT+00", "prediction": {}}
+            w.ctrl15_img.setPixmap(QPixmap(40, 30))
+            w.state_img.setPixmap(QPixmap(40, 30))
+            out = w.export_all(td)
+            self.assertIsNotNone(out)
+            manifest = json.loads((Path(td) / "manifest.json").read_text(encoding="utf-8"))
+            for name in ("s15_result.json", "control15_result.json",
+                         "state_result.json", "control15_routing.png",
+                         "state_prediction.png"):
+                self.assertIn(name, manifest["files"])
+            self.assertEqual(manifest["labels"]["state"], "SIM-TRUTH")
+            self.assertEqual(manifest["labels"]["s15"], "EXTERNAL-CHECK")
+        w.close()
+
 
 @unittest.skipUnless(HAVE_QT, "PySide6 not available")
 class ScaledLabelTest(unittest.TestCase):

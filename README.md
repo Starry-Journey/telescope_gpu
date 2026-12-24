@@ -15,26 +15,28 @@
 |---|---|---|
 | CCD 合成（物理探测器链）与 FITS 接入 | `products/ccd/` | SYNTHETIC-VALIDATED |
 | CCD 预处理（bias/dark/flat、坏像元、宇宙线、背景、星点、配准） | `products/preprocess/` | SYNTHETIC-VALIDATED |
-| 相位差反演（3 项 / 6 项 Zernike，BOBYQA 多起点） | `products/pd/` | CORE-VERIFIED |
+| 相位差反演（3 项快速默认 / 12 项 Noll 4–15，BOBYQA 多起点） | `products/pd/` | CORE-VERIFIED |
+| 状态模型与真值链（DoE 网格、数据驱动控制行选择） | `data/state_model/`、`products/control/` | SIM-TRUTH |
 | 实测灵敏度标定（括阻位姿 + 漂移消除 + 交叉验证） | `products/sensitivity/measured.py` | UNVERIFIED（待台架） |
 | 真实 Zemax 3×5 灵敏度 + 适用范围 | `data/zemax/` | EXTERNAL-CHECK |
 | Abaqus M1 板级/文档版 FEA + S 区间 | `data/fea_cases/` | FEA-PROVISIONAL |
 | 机构可观性 + 像散装调方案 | `products/sensitivity/observability.py` | FEA-PROVISIONAL |
 | 端到端管线（俯仰扫描 → 补偿表 → FEA 请求） | `products/pipeline/` | mock / 待硬件 API |
 | 硬件 API 接口层（相机/望远镜终端/补偿机构） | `products/acquisition/` | 接口已定义，mock 可用 |
-| 桌面 GUI（6 页签 + 3D 可视化 + 导出） | `desktop/` | GUI-BETA |
+| 桌面 GUI（7 页签 + 3D 可视化 + 导出） | `desktop/` | GUI-BETA |
 
 ## 2. 架构
 
 ```text
-desktop/gui.py (PySide6, 6 tabs)
+desktop/gui.py (PySide6, 7 tabs)
    │  QProcess job.json/result.json（可取消）
 desktop/worker.py  无 Qt 依赖的任务分发
    │
 products/  ccd · preprocess · optics · pd · sensitivity · zemax · control ·
-           acquisition(接口+mock) · pipeline(编排) · jobs · fea
+           state_model · acquisition(接口+mock) · pipeline(编排) · jobs · fea
    │
-data/     zemax/（真实 ZOS-API 结果）· fea_cases/（Abaqus 工况 + manifest）
+data/     zemax/（真实 ZOS-API 结果）· state_model/（SIM-TRUTH 模型与真值链）·
+          fea_cases/（Abaqus 工况 + manifest）
 framework/ numerics/   C++ 通用框架与数值库（GTest/Benchmark/pybind11）
 ```
 
@@ -74,9 +76,10 @@ telescope-gui                              # 与 Windows 桌面同一入口；--
 TEL_DATA_DIR=/path/to/telescope_gpu/data telescope-gui  # 大体积 FEA/PSF 数据不在 wheel 内
 ```
 
-随包只带 `data/zemax/*.json|csv`（约 32K，S/控制页必需）与 `data/fea_cases/manifest.json`；
-11 MB 的 `abaqus_*` CSV 与 5 MB 的 `data/psf/*.npy` 不打包，用 `TEL_DATA_DIR` 指向仓库或外部
-数据目录（详见 [`docs/WSL开发环境.md`](docs/WSL开发环境.md)）。真实运行截图见
+随包只带 `data/zemax/*.json|csv`（基础 S/S_15 与控制页必需）、`data/state_model/*.json`
+（⑤ 状态模型/真值链）与 `data/fea_cases/manifest.json`（约 67K）；11 MB 的 `abaqus_*` CSV
+与 5 MB 的 `data/psf/*.npy` 不打包，用 `TEL_DATA_DIR` 指向仓库或外部数据目录（详见
+[`docs/WSL开发环境.md`](docs/WSL开发环境.md)）。真实运行截图见
 [`docs/figs/screenshots/`](docs/figs/screenshots/)（每张附同名 sidecar：运行参数/seed/数据标签）。
 
 环境版本、刻意不装的重复工具与排错见
@@ -110,6 +113,9 @@ $env:QT_QPA_PLATFORM='offscreen'; py -3.13 desktop\e2e_smoke.py
 | 数据 | 来源 | 标签 |
 |---|---|---|
 | `data/zemax/sensitivity_zemax.json` | OpticStudio 2023 R1 ZOS-API（真实处方） | EXTERNAL-CHECK |
+| `data/zemax/sensitivity_zemax_full15.json` | ZOS-API 12×5 S_15（真实处方射线追迹，Noll 4–15） | EXTERNAL-CHECK |
+| `data/state_model/state_model.json` | 仿真真值链拟合的全局状态模型（非实测标定） | SIM-TRUTH |
+| `data/state_model/grid_sag_truth_chain.json` | ZOS-API Grid Sag 注入 + D9 刚体移除真值链 | SIM-TRUTH |
 | `data/fea_cases/abaqus_m1/` | Abaqus 2025 板级弹簧垫模型 | FEA-PROVISIONAL |
 | `data/fea_cases/abaqus_design/` | 紫台文档参数（OD2560/±5 K） | FEA-PROVISIONAL |
 | `release/telescope_sim_inputs_*/` | 仿真前置数据包（ZMX+FEA+Zemax S） | - |
@@ -134,5 +140,6 @@ $env:QT_QPA_PLATFORM='offscreen'; py -3.13 desktop\e2e_smoke.py
    接入时只需实现三个适配器；
 2. 无工况图与俯仰实测：管线接受 elevation 列表，补偿表按角度输出，待实测填充；
 3. Abaqus 文档版为平面环盘（本机 CAE 旋转特征不可用），锥面矢高未建模；
-4. Zemax S 覆盖 Z4/Z8/Z9、单视场 0.01°、0.7 µm；
+4. Zemax 基础 S 覆盖 Z4/Z8/Z9，S_15 扩展到 Noll 4–15；均为单视场 0.01°、0.7 µm，
+   状态模型/真值链仍为仿真真值（SIM-TRUTH），实测辨识待 DoE 台架；
 5. 平移机构对像散/彗差盲区已由可观性分析删除，需 FEA 装调方案补偿。

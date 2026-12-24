@@ -79,14 +79,16 @@ packages = [
 # 显式控制数据文件，不依赖 VCS 清单（CI 的干净 checkout / sdist 行为一致）。
 include-package-data = false
 
-# 数据分两档（WP7）：随包只放约 32 KB、带五级标签且控制页必需的
-# data/zemax/*.json|csv 与 data/fea_cases/manifest.json（溯源）；
+# 数据分两档（WP7 + post-WP7）：随包只放约 67 KB、带五级标签且控制/状态页
+# 必需的 data/zemax/*.json|csv（含 S_15）、data/state_model/*.json（状态模型
+# 与真值链）与 data/fea_cases/manifest.json（溯源）；
 # 11 MB 的 abaqus_* CSV 与 5 MB 的 data/psf/*.npy 不打包，用户通过
 # `TEL_DATA_DIR` 指向仓库/外部数据目录（见 products/datapaths.py）。
 [tool.setuptools.package-data]
 data = [
     "zemax/*.json",
     "zemax/*.csv",
+    "state_model/*.json",
     "fea_cases/manifest.json",
 ]
 

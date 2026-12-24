@@ -1,0 +1,85 @@
+{
+  "generator": "scripts/capture_screenshots.py",
+  "captured_at_utc": "2026-12-24T14:39:38+00:00",
+  "platform": {
+    "system": "Linux",
+    "qt_qpa_platform": "offscreen",
+    "pyside6": "6.9.3",
+    "python": "3.12.3"
+  },
+  "run": {
+    "argv": [
+      "scripts/capture_screenshots.py"
+    ],
+    "env": {
+      "QT_QPA_PLATFORM": "offscreen",
+      "TEL_DATA_DIR": "",
+      "TEL_ZMX": ""
+    }
+  },
+  "window": {
+    "width": 1532,
+    "height": 933
+  },
+  "file": "09_control15_routing.png",
+  "image": {
+    "width": 1532,
+    "height": 933,
+    "bytes": 259168
+  },
+  "tab": {
+    "index": 4,
+    "title": "③C S / 控制"
+  },
+  "description": "control15：以状态模型 12 模态预测为 a_full12，选行后求解控制量 u 并给出模态→控制通道的路由（部分模态归入 background）",
+  "parameters": {
+    "source": "state_model prediction (SIM-TRUTH)",
+    "selected": [
+      "N4",
+      "N8",
+      "N7"
+    ],
+    "selected_norms": {
+      "N4": 23.284178,
+      "N8": 2.160292044248879,
+      "N7": 2.160292044248879
+    },
+    "rank": 5.0,
+    "condition": 1351.7707736003013,
+    "threshold_abs": 1.1642089,
+    "threshold": 0.05,
+    "max_modes": 3,
+    "u": [
+      -0.0008926356810220361,
+      0.0059337353326341215,
+      0.00539567317442315,
+      -0.006119996973073024,
+      0.006730289456165892
+    ],
+    "targets": [
+      "N4",
+      "N8",
+      "N7",
+      "theta_x",
+      "theta_y"
+    ],
+    "control_names": [
+      "m2_focus",
+      "m2_decenter_x",
+      "m2_decenter_y",
+      "m2_tilt_x",
+      "m2_tilt_y"
+    ],
+    "control15_log": "control15 ok=True  label=EXTERNAL-CHECK  source=zemax-zos-api\na_full12 来源: 状态模型预测（⑤）case=h030_dT+00 label=SIM-TRUTH h=30.0 dT=0.0\nselected=['N4', 'N8', 'N7']  选行阈值=1.1642089  最多选行=3  near_tie=False\ntarget(b)=[0.020784, -0.000495, -0.00045, 0.0, 0.0]\nu=[-0.000893, 0.005934, 0.005396, -0.00612, 0.00673]\n控制量: ['m2_focus[mm]=-0.0009', 'm2_decenter_x[mm]=+0.0059', 'm2_decenter_y[mm]=+0.0054', 'm2_tilt_x[mrad]=-0.0061', 'm2_tilt_y[mrad]=+0.0067']\npredicted=[0.020784, -0.000495, -0.00045, 0.0, 0.0]\nresidual=[0.0, -0.0, 0.0, 0.0, 0.0]\nwavefront_residual=1.268245e-16 waves  pointing_residual=5.828926e-17 arcsec\nrank=5 condition=1351.7707736003013 unique_solution=True active_constraints=0\nrouting（未选模态全部保留，不丢弃）:\n  N5: amp=-1.246129e-02 waves  row_norm=0.0000  -> alignment\n  N6: amp=-1.045229e-02 waves  row_norm=0.0000  -> alignment\n  N9: amp=-5.539550e-03 waves  row_norm=0.0001  -> background\n  N10: amp=-5.545634e-03 waves  row_norm=0.0001  -> background\n  N11: amp=-5.284911e-03 waves  row_norm=0.1763  -> background\n  N12: amp=+3.096738e-04 waves  row_norm=0.0000  -> background\n  N13: amp=+2.929278e-04 waves  row_norm=0.0000  -> background\n  N14: amp=+1.308805e-04 waves  row_norm=0.0000  -> background\n  N15: amp=+1.933793e-08 waves  row_norm=0.0000  -> background\nnote: control15: data-driven selected rows + pointing, unique u (口径 v2 point 6); unselected modes routed, not dropped"
+  },
+  "seed": null,
+  "data_labels": [
+    "EXTERNAL-CHECK",
+    "SIM-TRUTH"
+  ],
+  "data_sources": [
+    "data/zemax/sensitivity_zemax_full15.json (EXTERNAL-CHECK)",
+    "data/state_model/state_model.json (SIM-TRUTH a_full12)",
+    "products.control.service.control15"
+  ]
+}

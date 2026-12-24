@@ -18,26 +18,28 @@ pre-alignment processing, and a native Qt desktop frontend.
 |---|---|---|
 | CCD synthesis (physical detector chain) and FITS ingestion | `products/ccd/` | SYNTHETIC-VALIDATED |
 | CCD preprocessing (bias/dark/flat, bad pixels, cosmic rays, background, star extraction, registration) | `products/preprocess/` | SYNTHETIC-VALIDATED |
-| Phase-diversity retrieval (3-term / 6-term Zernike, BOBYQA multi-start) | `products/pd/` | CORE-VERIFIED |
+| Phase-diversity retrieval (3-term fast default / 12-term Noll 4–15, BOBYQA multi-start) | `products/pd/` | CORE-VERIFIED |
 | Measured sensitivity calibration (bracketed poses + drift removal + cross-validation) | `products/sensitivity/measured.py` | UNVERIFIED (awaiting bench test) |
-| Real Zemax 3×5 sensitivity + validity range | `data/zemax/` | EXTERNAL-CHECK |
+| Real Zemax 3×5 sensitivity + 12-mode S_15 (Noll 4–15) + validity range | `data/zemax/` | EXTERNAL-CHECK |
+| Global state model and Grid-Sag truth chain (DoE grid, data-driven control-row selection) | `data/state_model/`, `products/state_model.py`, `products/control/` | SIM-TRUTH |
 | Abaqus M1 plate-level / documentation-edition FEA + S interval | `data/fea_cases/` | FEA-PROVISIONAL |
 | Mechanism observability + astigmatism alignment plan | `products/sensitivity/observability.py` | FEA-PROVISIONAL |
 | End-to-end pipeline (elevation scan → compensation table → FEA requests) | `products/pipeline/` | mock / awaiting hardware API |
 | Hardware API interface layer (camera / telescope terminal / compensation mechanism) | `products/acquisition/` | interfaces defined, mock usable |
-| Desktop GUI (6 tabs + 3D visualization + export) | `desktop/` | GUI-BETA |
+| Desktop GUI (7 tabs + 3D visualization + export) | `desktop/` | GUI-BETA |
 
 ## 2. Architecture
 
 ```text
-desktop/gui.py (PySide6, 6 tabs)
+desktop/gui.py (PySide6, 7 tabs)
    │  QProcess job.json/result.json（可取消）
 desktop/worker.py  无 Qt 依赖的任务分发
    │
 products/  ccd · preprocess · optics · pd · sensitivity · zemax · control ·
-           acquisition(接口+mock) · pipeline(编排) · jobs · fea
+           state_model · acquisition(接口+mock) · pipeline(编排) · jobs · fea
    │
-data/     zemax/（真实 ZOS-API 结果）· fea_cases/（Abaqus 工况 + manifest）
+data/     zemax/（真实 ZOS-API 结果）· state_model/（SIM-TRUTH 模型与真值链）·
+          fea_cases/（Abaqus 工况 + manifest）
 framework/ numerics/   C++ 通用框架与数值库（GTest/Benchmark/pybind11）
 ```
 
@@ -79,8 +81,9 @@ telescope-gui                              # 与 Windows 桌面同一入口；--
 TEL_DATA_DIR=/path/to/telescope_gpu/data telescope-gui  # 大体积 FEA/PSF 数据不在 wheel 内
 ```
 
-The wheel ships only `data/zemax/*.json|csv` (about 32K, required by the
-S/control pages) and `data/fea_cases/manifest.json`; the 11 MB `abaqus_*` CSV
+The wheel ships only `data/zemax/*.json|csv` (base S and S_15, required by the
+S/control pages), `data/state_model/*.json` (state model + truth chain for the
+state tab) and `data/fea_cases/manifest.json` (about 67K); the 11 MB `abaqus_*` CSV
 exports and the 5 MB `data/psf/*.npy` files are **not** packaged — point
 `TEL_DATA_DIR` at the repository or an external data directory (see
 [`docs/WSL开发环境.md`](docs/WSL开发环境.md)). Screenshots from real runs are in
@@ -118,6 +121,9 @@ The baseline is documented in [`docs/测试矩阵与回归.md`](docs/测试矩�
 | Data | Source | Label |
 |---|---|---|
 | `data/zemax/sensitivity_zemax.json` | OpticStudio 2023 R1 ZOS-API (real prescription) | EXTERNAL-CHECK |
+| `data/zemax/sensitivity_zemax_full15.json` | ZOS-API 12×5 S_15 (real-prescription ray trace, Noll 4–15) | EXTERNAL-CHECK |
+| `data/state_model/state_model.json` | Global state model fitted to the simulated truth chain (not a bench calibration) | SIM-TRUTH |
+| `data/state_model/grid_sag_truth_chain.json` | ZOS-API Grid-Sag injection + repo D9 rigid-body removal truth chain | SIM-TRUTH |
 | `data/fea_cases/abaqus_m1/` | Abaqus 2025 plate-level whiffletree-spring model | FEA-PROVISIONAL |
 | `data/fea_cases/abaqus_design/` | Purple Mountain Observatory document parameters (OD2560/±5 K) | FEA-PROVISIONAL |
 | `release/telescope_sim_inputs_*/` | Pre-simulation data package (ZMX + FEA + Zemax S) | - |
@@ -130,8 +136,8 @@ together with the data.
 
 - [`docs/README.md`](docs/README.md) — master document index (CURRENT / REFERENCE / ARCHIVED)
 - [`docs/术语表.md`](docs/术语表.md) — Chinese–English glossary (terminology authority for the bilingual docs)
-- [`docs/控制口径_v2.md`](docs/控制口径_v2.md) — control specification (English: [控制口径_v2.en.md](docs/控制口径_v2.en.md))
-- [`docs/相位差算法设计说明.md`](docs/相位差算法设计说明.md) — phase-diversity algorithm design notes (English: [相位差算法设计说明.en.md](docs/相位差算法设计说明.en.md))
+- [`docs/控制口径_v2.md`](docs/控制口径_v2.md) — control specification
+- [`docs/相位差算法设计说明.md`](docs/相位差算法设计说明.md) — phase-diversity algorithm design notes
 - [`docs/架构与模块说明.md`](docs/架构与模块说明.md)
 - [`docs/测试矩阵与回归.md`](docs/测试矩阵与回归.md)
 - [`docs/实测Zemax与Abaqus建模报告.md`](docs/实测Zemax与Abaqus建模报告.md)
@@ -149,7 +155,10 @@ together with the data.
    by measurements;
 3. The Abaqus documentation edition is a planar ring disk (the local CAE
    revolved feature is unavailable); the conical surface sag is not modeled;
-4. Zemax S covers Z4/Z8/Z9, a single field of 0.01°, at 0.7 µm;
+4. Zemax base S covers Z4/Z8/Z9 and S_15 extends it to Noll 4–15, both at a
+   single field of 0.01° and 0.7 µm; the state model / truth chain are still
+   simulated truth (SIM-TRUTH), and measured identification awaits a DoE bench
+   campaign;
 5. The blind spots of the translation stage for astigmatism/coma have been
    removed by the observability analysis and need the FEA alignment plan as
    compensation.

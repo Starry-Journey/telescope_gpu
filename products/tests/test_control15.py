@@ -57,12 +57,13 @@ class SelectionSelfCheckTest(unittest.TestCase):
                                sel["selected_norms"]["N7"], places=9)
 
     def test_real_full15_selection_matches_a(self):
-        # 实测 S_15（zos_s_full15.py，EXTERNAL-CHECK）：选行与堆叠必须与
-        # 现行 A=[S_Z;P] 逐位一致（两次独立测量已证实逐位可复现），且
-        # N11 球差行 0.176 < 阈值 → 路由为背景项而非控制行。
+        # 外部核对 S_15（zos_s_full15.py，EXTERNAL-CHECK，OpticStudio 真实
+        # 处方）：选行与堆叠必须与现行 A=[S_Z;P] 逐位一致（两次独立 ZOS
+        # 核对已证实逐位可复现），且 N11 球差行 0.176 < 阈值 → 路由为背景
+        # 项而非控制行。
         f15 = load_sensitivity15()
         if f15 is None:
-            self.skipTest("real S_15 not measured yet")
+            self.skipTest("S_15 data file not present")
         self.assertEqual(f15["doc"]["label"], "EXTERNAL-CHECK")
         sel = select_control_modes()
         self.assertTrue(sel["ok"])
@@ -174,7 +175,7 @@ class Control15Test(unittest.TestCase):
         # N9（Noll>=9）→ 背景项：即使行范数为 0（M2 无权威），归属仍是
         # FEA/背景——路由语义回答“谁来处理”，行范数字段回答“M2 能否动”。
         self.assertEqual(routing["N9"]["attribution"], "background")
-        # 实测 S_15 的三叶草行有极小残响应（6.6e-5，非严格零）
+        # 外部核对 S_15 的三叶草行有极小残响应（6.6e-5，非严格零）
         self.assertLess(routing["N9"]["row_norm"], 1e-3)
         self.assertAlmostEqual(routing["N9"]["amplitude_waves"], 0.8)
         # N5/N6（像散）→ 装调；N11..N15（Noll>=9）→ 背景（口径 v2 验收：
@@ -182,7 +183,7 @@ class Control15Test(unittest.TestCase):
         self.assertEqual(routing["N5"]["attribution"], "alignment")
         self.assertEqual(routing["N6"]["attribution"], "alignment")
         self.assertEqual(routing["N11"]["attribution"], "background")
-        # 实测 S_15（zos_s_full15.py）回填后 N11 球差行 = 0.176 waves/mm：
+        # 外部核对 S_15（zos_s_full15.py）回填后 N11 球差行 = 0.176 waves/mm：
         # 真实、小于阈值 1.164，路由为背景项，行范数字段如实携带。
         self.assertAlmostEqual(routing["N11"]["row_norm"], 0.176276, places=5)
 

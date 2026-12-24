@@ -1,6 +1,6 @@
 {
   "generator": "scripts/capture_screenshots.py",
-  "captured_at_utc": "2026-12-03T05:37:25+00:00",
+  "captured_at_utc": "2026-12-24T14:39:38+00:00",
   "platform": {
     "system": "Linux",
     "qt_qpa_platform": "offscreen",
@@ -14,7 +14,7 @@
     "env": {
       "QT_QPA_PLATFORM": "offscreen",
       "TEL_DATA_DIR": "",
-      "TEL_ZMX": "***"
+      "TEL_ZMX": ""
     }
   },
   "window": {
@@ -25,7 +25,7 @@
   "image": {
     "width": 1532,
     "height": 933,
-    "bytes": 188010
+    "bytes": 192341
   },
   "tab": {
     "index": 2,

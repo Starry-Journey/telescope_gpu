@@ -1,11 +1,12 @@
 """Window shell of the Qt frontend (mixin): layout, menus, task glue, shutdown.
 
 Split from desktop/gui.py (old lines 199-465) into the AppShell mixin.  It is
-the only mixin with an ``__init__``; the per-tab mixins (TabCCD...TabDemo) and
-ExportActions carry methods only, so ``QtApp(TabCCD, ..., AppShell,
-QMainWindow)`` has a single cooperative __init__ and all cross-tab state is
-created here (psf/defocus/last_ccd/last_pd/last_fea/last_fea3d/_fea_xyz/
-last_s/frames/_workers/active_worker/runner/_task_done/_task_label/log_path/
+the only mixin with an ``__init__``; the per-tab mixins (TabCCD...TabDemo,
+TabState) and ExportActions carry methods only, so ``QtApp(TabCCD, ..., TabState,
+AppShell, QMainWindow)`` has a single cooperative __init__ and all cross-tab
+state is created here (psf/defocus/last_ccd/last_pd/last_fea/last_fea3d/
+_fea_xyz/last_s/last_u/last_s15/last_control15/last_state/last_state_info/frames/
+_workers/active_worker/runner/_task_done/_task_label/log_path/
 badge/cancel_btn/tabs/_settings/...).
 
 Fixes kept in this module (see closeEvent/_run_process):
@@ -50,6 +51,11 @@ class AppShell:
         self.last_fea3d = None
         self._fea_xyz = None  # node arrays (mm/mm/nm) backing the 3D view
         self.last_s = None
+        self.last_u = None
+        self.last_s15 = None
+        self.last_control15 = None
+        self.last_state = None
+        self.last_state_info = None
         self.frames = []
         self._workers = []
         self.active_worker = None
@@ -72,7 +78,7 @@ class AppShell:
         header = QHBoxLayout()
         left = QVBoxLayout()
         title = QLabel("Telescope Engineering"); title.setObjectName("Title")
-        sub = QLabel("CCD / 相位差 / FEA / ZMX / 控制 · Qt native")
+        sub = QLabel("CCD / 相位差 / FEA / ZMX / 控制 / 状态模型 · Qt native")
         sub.setObjectName("Subtitle")
         left.addWidget(title); left.addWidget(sub)
         header.addLayout(left, 1)
@@ -100,7 +106,8 @@ class AppShell:
         self.tabs.addTab(self.tab_fea(), "③B FEA / 66 项")
         self.tabs.addTab(self.tab_zmx(), "③A ZMX")
         self.tabs.addTab(self.tab_ctrl(), "③C S / 控制")
-        self.tabs.addTab(self.tab_demo(), "④ 演示")
+        self.tabs.addTab(self.tab_state(), "⑤ 状态模型 / 真值链")
+        self.tabs.addTab(self.tab_demo(), "⑥ 演示")
         root.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
         self.statusBar().showMessage("Ready")
@@ -132,7 +139,8 @@ class AppShell:
         m_file.addAction(act_quit)
         m_view = bar.addMenu("视图")
         for idx, name in enumerate(["CCD / PSF", "相位差反演", "FEA / 66 项",
-                                    "ZMX", "S / 控制", "演示"]):
+                                    "ZMX", "S / 控制", "状态模型 / 真值链",
+                                    "演示"]):
             act = QAction("%d. %s" % (idx + 1, name), self)
             act.triggered.connect(lambda _=False, i=idx: self.tabs.setCurrentIndex(i))
             m_view.addAction(act)
@@ -149,7 +157,8 @@ class AppShell:
             "CORE-VERIFIED / SYNTHETIC-VALIDATED / EXTERNAL-CHECK /\n"
             "FEA-PROVISIONAL / GUI-BETA / UNVERIFIED\n\n"
             "数据来源: data/zemax（Zemax ZOS-API 真实求解）、\n"
-            "data/fea_cases（Abaqus 求解）")
+            "data/fea_cases（Abaqus 求解）、\n"
+            "data/state_model（SIM-TRUTH 状态模型与真值链；非实测标定）")
 
     def status(self, text, color=GOOD):
         self._log(text)

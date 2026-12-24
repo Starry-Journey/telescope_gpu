@@ -195,6 +195,9 @@ jobs:
           from products.datapaths import data_root, data_path
           for parts in (("zemax", "sensitivity_zemax.json"),
                         ("zemax", "sensitivity_zemax_full.json"),
+                        ("zemax", "sensitivity_zemax_full15.json"),
+                        ("state_model", "state_model.json"),
+                        ("state_model", "grid_sag_truth_chain.json"),
                         ("fea_cases", "manifest.json")):
               assert data_path(*parts).is_file(), parts
           print("packaged data OK:", data_root())

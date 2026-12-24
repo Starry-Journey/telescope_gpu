@@ -1,10 +1,11 @@
-"""Capture the six WP7 GUI screenshots from a real offscreen Qt run.
+"""Capture the post-WP7 GUI screenshots from a real offscreen Qt run.
 
 The images are *not* mockups: this script instantiates ``desktop.gui.QtApp``
 (the same window Linux users get from ``telescope-gui``), drives the real
-service tasks (CCD -> PD -> FEA -> ZMX -> S/control) through the normal
-``TaskRunner`` worker processes and saves the actual window contents with
-``QWidget.grab()`` under ``docs/figs/screenshots/``.
+service tasks (CCD -> PD -> FEA -> ZMX -> S/control -> state/truth chain ->
+S_15/control15) through the normal ``TaskRunner`` worker processes and saves
+the actual window contents with ``QWidget.grab()`` under
+``docs/figs/screenshots/``.
 
 Every PNG gets a same-name ``.json`` sidecar with the run parameters, seed,
 five-level data labels and masked data paths (repository-relative paths for
@@ -47,7 +48,8 @@ TAB_TITLES = [
     "③B FEA / 66 项",
     "③A ZMX",
     "③C S / 控制",
-    "④ 演示",
+    "⑤ 状态模型 / 真值链",
+    "⑥ 演示",
 ]
 
 
@@ -340,7 +342,10 @@ def main(argv=None) -> int:
         raise RuntimeError("ZMX layout produced no surfaces")
     capture(
         "05_zmx_layout", 3,
-        "ZMX 布局：光路 2D 剖面 + 3D 渲染（真实 ZMX 处方由 GUI 解析并渲染）",
+        ("ZMX 布局：光路 2D 剖面 + 3D 渲染（真实 ZMX 处方由 GUI 解析并渲染）"
+         if real_zmx else
+         "ZMX 布局：内置 3 面示例处方的 2D 剖面 + 3D 渲染（本机未提供专有 "
+         "ZMX；走真实 GUI 解析与渲染路径）"),
         parameters={
             "zmx_supplied": real_zmx,
             "zmx_path": ("***" if real_zmx
@@ -389,6 +394,114 @@ def main(argv=None) -> int:
         labels=[last_s.get("label", "EXTERNAL-CHECK")],
         sources=["data/zemax/sensitivity_zemax_full.json (EXTERNAL-CHECK)",
                  "products.control.service.sensitivity/control"],
+    )
+
+    # 7 -- State model / truth chain (post-WP7): info log + DoE-node compare.
+    window.run_state_info()
+    wait_idle()
+    info = window.last_state_info or {}
+    model_doc = info.get("model") or {}
+    if model_doc.get("label") != "SIM-TRUTH":
+        raise RuntimeError("state model label is not SIM-TRUTH")
+    window.state_h.setValue(30.0)
+    window.state_dt.setValue(0.0)
+    window.run_state_predict()
+    wait_idle()
+    last_state = window.last_state or {}
+    if not last_state.get("prediction"):
+        raise RuntimeError("state predict produced no prediction")
+    capture(
+        "07_state_truth", 5,
+        "状态模型 / 真值链：a_i(h,ΔT) 预测与 SIM-TRUTH 真值在 DoE 节点对比；"
+        "非实测标定（D7 caveat 与 holdout 门限见日志）",
+        parameters={
+            "h_deg": _finite(last_state.get("h_deg")),
+            "dT": _finite(last_state.get("dT")),
+            "case": last_state.get("case"),
+            "model_label": last_state.get("model_label"),
+            "features": last_state.get("features"),
+            "prediction_keys": sorted(
+                (last_state.get("prediction") or {}).keys(),
+                key=lambda k: int(k[1:]) if k.startswith("N") and k[1:].isdigit() else 999),
+            "truth_at_doe_node": isinstance(last_state.get("truth"), dict),
+            "holdout_max_abs_err_waves": _finite(
+                (model_doc.get("holdout_validation") or {}).get("max_abs_err_waves")),
+            "d7_verdict": ((model_doc.get("d7_linearity") or {})
+                           .get("surface_level") or {}).get("verdict"),
+            "state_log": window.state_log.toPlainText(),
+        },
+        seed=None,
+        labels=["SIM-TRUTH"],
+        sources=["data/state_model/state_model.json (SIM-TRUTH)",
+                 "data/state_model/grid_sag_truth_chain.json (SIM-TRUTH truth chain)",
+                 "products.state_model.predict"],
+    )
+
+    # 8 -- S_15 (12x5) + data-driven control-row selection, EXTERNAL-CHECK.
+    window.run_s15()
+    wait_idle()
+    last_s15 = window.last_s15 or {}
+    s15 = last_s15.get("s") or {}
+    sel15 = last_s15.get("selection") or {}
+    if s15.get("label") != "EXTERNAL-CHECK" or not s15.get("matrix"):
+        raise RuntimeError("S_15 task did not return the measured EXTERNAL-CHECK matrix")
+    capture(
+        "08_s15_selection", 4,
+        "S_15：ZOS-API 外部核对 12×5 灵敏度矩阵 + D3/D4 数据驱动选行（N4/N8/N7），"
+        "来源为许可 Zemax 的 EXTERNAL-CHECK 数据",
+        parameters={
+            "s15_source": s15.get("source"),
+            "label": s15.get("label"),
+            "shape": [len(s15.get("targets") or []),
+                      len(s15.get("control_names") or [])],
+            "selected": list(sel15.get("selected") or []),
+            "threshold_abs": _finite(sel15.get("threshold_abs")),
+            "max_modes": int(window.ctrl_max_modes.value()),
+            "rank": _finite(sel15.get("rank")),
+            "condition": _finite(sel15.get("condition")),
+            "near_tie": sel15.get("near_tie"),
+            "rescue_used": sel15.get("rescue_used"),
+            "ok": sel15.get("ok"),
+            "s15_log": window.ctrl15_log.toPlainText(),
+        },
+        seed=None,
+        labels=["EXTERNAL-CHECK"],
+        sources=["data/zemax/sensitivity_zemax_full15.json (EXTERNAL-CHECK)",
+                 "products.control.service.sensitivity15/select_control_modes"],
+    )
+
+    # 9 -- control15 from the state-model prediction; routing + u solve.
+    window.ctrl_source.setCurrentIndex(window.ctrl_source.findData("state"))
+    window.run_control15()
+    wait_idle()
+    c15 = window.last_control15 or {}
+    if c15.get("ok") is not True:
+        raise RuntimeError("control15(state) failed: %s" % c15.get("note"))
+    c15_sel = c15.get("selection") or {}
+    capture(
+        "09_control15_routing", 4,
+        "control15：以状态模型 12 模态预测为 a_full12，选行后求解控制量 u "
+        "并给出模态→控制通道的路由（部分模态归入 background）",
+        parameters={
+            "source": "state_model prediction (SIM-TRUTH)",
+            "selected": list(c15.get("selected") or []),
+            "selected_norms": {k: _finite(v) for k, v
+                               in (c15_sel.get("selected_norms") or {}).items()},
+            "rank": _finite(c15.get("rank")),
+            "condition": _finite(c15.get("condition")),
+            "threshold_abs": _finite(c15_sel.get("threshold_abs")),
+            "threshold": _finite(getattr(window, "_c15_threshold", None)),
+            "max_modes": int(getattr(window, "_c15_max_modes", 0) or 0),
+            "u": [float(v) for v in (c15.get("u") or [])],
+            "targets": list(c15.get("targets") or []),
+            "control_names": list(c15.get("control_names") or []),
+            "control15_log": window.ctrl15_log.toPlainText(),
+        },
+        seed=None,
+        labels=["EXTERNAL-CHECK", "SIM-TRUTH"],
+        sources=["data/zemax/sensitivity_zemax_full15.json (EXTERNAL-CHECK)",
+                 "data/state_model/state_model.json (SIM-TRUTH a_full12)",
+                 "products.control.service.control15"],
     )
 
     # close the window deterministically (stops the task runner)

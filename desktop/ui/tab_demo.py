@@ -1,4 +1,4 @@
-"""Tab ④ 演示: 5-frame PSF morphology rendered by the in-process Worker thread.
+"""Tab ⑥ 演示: 5-frame PSF morphology rendered by the in-process Worker thread.
 
 Split from desktop/gui.py (old lines 1196-1226) into the TabDemo mixin.
 Shared ``self`` attributes: demo_img/demo_log are created by this tab's
@@ -17,7 +17,7 @@ from desktop.ui.plot_helpers import _frames_png
 
 
 class TabDemo:
-    """Methods for the ④ 演示 tab (no own __init__)."""
+    """Methods for the ⑥ 演示 tab (no own __init__)."""
 
     def tab_demo(self):
         w = QWidget(); lay = QVBoxLayout(w)
