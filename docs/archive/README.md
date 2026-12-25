@@ -49,7 +49,7 @@
 | `项目架构总览.md` | 旧总览仍把 `web/*_service.py` 当兼容层、把 `framework/` 当核心层 | `docs/README.md`、`docs/架构与模块说明.md` |
 | `模块化文档索引.md` | 仅剩“重定向到 docs/README.md”的 stub | `docs/README.md` |
 | `参数与控制量对照.md` | 按旧 Web 页面（③ 框架 / ④ FEA）写的参数表，且把 framework 当实现 | `products/control/README.md`、`docs/架构与模块说明.md` |
-| `256²性能预算.md` | 面向 Web 同步请求的 PD 性能预算，环境为 WSL2 CPU；当前由桌面 worker/批处理承担 | `products/pd/README.md`（性能边界）；后续性能记录由 `docs/perf_notes.md` 维护 |
+| `256²性能预算.md` | 面向 Web 同步请求的 PD 性能预算，环境为 WSL2 CPU；当前由桌面 worker/批处理承担 | `products/pd/README.md`（性能边界） |
 | `POPPY_PSF.md` | POPPY 外部对照历史（FWHM 76.4 vs 21.5 px，未对齐），仅记录失败尝试 | `docs/实测Zemax与Abaqus建模报告.md` 的外部对照结论 |
 | `CalculiX简化主镜.md` | CalculiX 简化板/弹簧模型的多轮历史记录，已被真实 Abaqus 结果取代 | `docs/实测Zemax与Abaqus建模报告.md` |
 | `ZOS与Abaqus实测.md` | 2026-11-16 的 license/API 探测失败记录；11-19 已用真实许可跑通 | `docs/实测Zemax与Abaqus建模报告.md` |

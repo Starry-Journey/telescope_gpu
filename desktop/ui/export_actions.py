@@ -2,10 +2,10 @@
 
 Split from desktop/gui.py (old lines 304-307 and 467-629) into the
 ExportActions mixin.  Mixin carries methods only; every shared ``self``
-attribute it touches (last_ccd/psf/last_pd/last_fea/last_s, star_img,
-ccd_img, pd_img, fea_img, fea_bar, ctrl_img) is created either in
-AppShell.__init__ or by the tab builders.  Directory helpers come from
-desktop.ui.paths; status colours from desktop.ui.theme.
+attribute it touches (last_ccd/psf/last_pd/last_fea/last_s/last_s15/
+last_control15/last_state, star_img, ccd_img, pd_img, fea_img, fea_bar,
+ctrl_img, ctrl15_img, state_img) is created either in
+AppShell.__init__ or by the tab builders.  Directory helpers come fromdesktop.ui.paths; status colours from desktop.ui.theme.
 
 Behaviour note: ``export_all`` writes manifest.json exactly once — the old
 code wrote it a second time on partial failure with identical content
@@ -102,12 +102,34 @@ class ExportActions:
                 files.append("sensitivity.json")
             if hasattr(self, "ctrl_img") and self.ctrl_img.pixmap():
                 self._export_png(self.ctrl_img.pixmap(), out / "sensitivity_heatmap.png", files, failures)
+            if getattr(self, "last_s15", None):
+                (out / "s15_result.json").write_text(
+                    json.dumps(self.last_s15, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+                files.append("s15_result.json")
+            if getattr(self, "last_control15", None):
+                (out / "control15_result.json").write_text(
+                    json.dumps(self.last_control15, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+                files.append("control15_result.json")
+            if getattr(self, "ctrl15_img", None) is not None and self.ctrl15_img.pixmap():
+                self._export_png(self.ctrl15_img.pixmap(), out / "control15_routing.png", files, failures)
+            if getattr(self, "last_state", None):
+                (out / "state_result.json").write_text(
+                    json.dumps(self.last_state, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+                files.append("state_result.json")
+            if getattr(self, "state_img", None) is not None and self.state_img.pixmap():
+                self._export_png(self.state_img.pixmap(), out / "state_prediction.png", files, failures)
             manifest = {"schema_version": 1, "app": "TelescopeEngineeringQtNative",
                         "exported": datetime.now().isoformat(timespec="seconds"),
                         "inputs": {"ccd_star": (self.last_ccd or {}).get("star"),
                                    "pd_nfev": (self.last_pd or {}).get("nfev"),
-                                   "fea_case": ((self.last_fea or {}).get("case") or {}).get("id")},
-                        "labels": {"ccd": "SYNTHETIC-VALIDATED", "fea": "FEA-PROVISIONAL"},
+                                   "pd_terms": ((self.last_pd or {}).get("terms")
+                                                or list(((self.last_pd or {}).get("zernike")
+                                                         or {}).keys())),
+                                   "fea_case": ((self.last_fea or {}).get("case") or {}).get("id"),
+                                   "state_case": (self.last_state or {}).get("case"),
+                                   "control15_selected": (self.last_control15 or {}).get("selected")},
+                        "labels": {"ccd": "SYNTHETIC-VALIDATED", "fea": "FEA-PROVISIONAL",
+                                   "state": "SIM-TRUTH", "s15": "EXTERNAL-CHECK"},
                         "files": files, "failed_files": failures}
             # single write: failed_files is already part of the manifest above
             # (the old code wrote the byte-identical file a second time on

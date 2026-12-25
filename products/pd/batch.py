@@ -14,14 +14,22 @@ CPU budget from scripts/benchmark_pd.py:
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 from typing import Optional, Sequence, Tuple
 
 import numpy as np
 
+from products.datapaths import data_root, repo_root
 
-ROOT = Path(__file__).resolve().parents[2]
-CKPT = ROOT / "ml" / "runs" / "cnn.pt"
+
+ROOT = repo_root()
+# WP7: data-root aware CNN start checkpoint.  In a source checkout
+# data_root().parent is the repo root (the historical location); when
+# TEL_DATA_DIR points at an external repository data tree the sibling
+# ml/runs/cnn.pt is found there too.  A missing checkpoint is already
+# handled gracefully by _cnn_start() (zero/random starts).
+_CKPT_CANDIDATES = (data_root().parent / "ml" / "runs" / "cnn.pt",
+                    ROOT / "ml" / "runs" / "cnn.pt")
+CKPT = next((p for p in _CKPT_CANDIDATES if p.exists()), _CKPT_CANDIDATES[1])
 
 
 from products.optics.zernike import DEFAULT_TERMS, resolve_terms
@@ -68,7 +76,9 @@ def run_batch(psf: Sequence, defocus: Sequence[float], *,
               n_starts: int = 3, workers: int = 4,
               maxeval: int = 200, seed: int = 7,
               obscuration: float = 0.0) -> dict:
-    data = _normalise(np.clip(np.asarray(psf, dtype=float), 0, None))
+    # 数值契约（WP1 对齐）：扣背景后保留负值，与 invert_psf/C++ 前向一致；
+    # clip 会引入半波整流正偏置（sigma/sqrt(2*pi)），见 phase_diversity.cu。
+    data = _normalise(np.asarray(psf, dtype=float))
     n = int(data.shape[1])
     cnn, cnn_error = _cnn_start(data)
     rng = np.random.default_rng(seed)

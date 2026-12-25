@@ -32,6 +32,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from products.datapaths import data_path
 from products.instrument import DEFAULT_DEFOCUS
 
 DEFAULT_TERMS = ("Z4", "Z8", "Z9")
@@ -240,7 +241,8 @@ def measure_sensitivity(poses: Sequence[Pose],
 # cross-check against the real Zemax (ZOS-API) sensitivity matrix
 # --------------------------------------------------------------------------
 
-ZEMAX_S_PATH = Path(__file__).resolve().parents[2] / "data" / "zemax" / "sensitivity_zemax.json"
+# WP7: data-root aware (packaged Zemax JSON, or TEL_DATA_DIR external tree).
+ZEMAX_S_PATH = data_path("zemax", "sensitivity_zemax.json")
 
 
 def compare_with_zemax(result: dict, path=None,

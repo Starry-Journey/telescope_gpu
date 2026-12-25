@@ -1,4 +1,4 @@
-# WSL 开发环境（Ubuntu 20.04 + CUDA 12.4 + Python 3.12）
+# WSL 开发环境（Ubuntu 24.04 + CUDA 12.6 + Python 3.12）
 
 > 本文只描述**本机 WSL 开发环境**，不改变产品的运行契约。编译器/依赖版本、
 > 为什么这样选、以及“哪些工具故意不装”都在这里说明，避免重复安装同类库。
@@ -23,7 +23,7 @@
 ## 2. 一键准备
 
 ```bash
-cd ~/telescope_engineering
+cd ~/telescope_gpu
 bash scripts/setup_wsl_dev.sh            # 只装缺的包，重复执行安全
 bash scripts/setup_wsl_dev.sh --verify   # 额外跑一遍 CPU 构建 + CTest + Python 测试
 ```
@@ -106,13 +106,14 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python desktop/e2e_smoke.py
 ```
 
 > 当前 `.venv` 里是 PySide6 6.9.3，而不是 Windows 打包用的 6.12.0：
-> 6.10+ 的 Linux wheel 要求 glibc ≥ 2.34，Ubuntu 20.04 只有 2.31。
+> 历史原因是 6.10+ 的 Linux wheel 要求 glibc ≥ 2.34，旧 Ubuntu 20.04 只有
+> 2.31（2026-12 已迁到 24.04，见第 6 节；6.9.3 固定目前仅作兼容保留）。
 > `pyproject.toml` 已按 `sys_platform` 分开固定，所以 Windows 打包不受影响。
 
 ## 5. VS Code（WSL Remote）
 
 1. Windows 侧安装 `ms-vscode-remote.remote-wsl`（已加进推荐列表）；
-2. 在 WSL 里执行 `code .`，左下角显示 `WSL: Ubuntu-20.04`；
+2. 在 WSL 里执行 `code .`，左下角显示 `WSL: Ubuntu-24.04`；
 3. 首次打开会提示安装 `.vscode/extensions.json` 里的推荐扩展；
 4. 状态栏选择 CMake preset（`linux-cpu` / `linux-cuda`），
    `Tasks: Run Task` 里有 configure/build/test/lint/e2e；
@@ -153,7 +154,9 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python desktop/e2e_smoke.py
 ## 8. 从 Ubuntu 20.04 迁移到 24.04（已完成）
 
 > 本机已于 2026-11-22 完成迁移：旧 20.04 已完整导出备份后注销，24.04 全量
-> 构建/测试通过。以下步骤保留给以后迁机或重装参考。
+> 构建/测试通过。以下步骤保留给以后迁机或重装参考（旧目录名为
+> `telescope_engineering`，后更名为 `telescope_gpu`；下方 tar/chown 命令保留当时
+> 目录名，重建环境命令已改用现名 `telescope_gpu`）。
 
 **不要复制 `.venv`。** 它是 3.12 + glibc 2.31 的本地环境（本机约 5.9 GB），
 复制到 24.04 既慢又不可用；`ruff`/`torch` 这类可执行文件在 Explorer 跨
@@ -192,10 +195,50 @@ sudo apt-get install -y cuda-toolkit-12-6   # 或更新版本；CMake 会找 /us
 然后重建环境：
 
 ```bash
-cd ~/telescope_engineering
+cd ~/telescope_gpu
 bash scripts/setup_wsl_dev.sh --verify
 ```
 
 > 24.04 的 glibc 是 2.39，PySide6 6.12 也能装；但 `pyproject.toml` 目前
 > Linux 仍固定 6.9.3（20.04 兼容），需要时再单独升级。
 
+## 9. pip 安装包与 Linux 桌面对齐（WP7 + post-WP7）
+
+源码运行仍是开发主路径（`scripts/setup_wsl_dev.sh` 从 `pyproject.toml` 读取依赖，
+已包含 `[gui]` extra 的 PySide6）。要把 GUI 装成普通 pip 包（HPC/无仓库环境）时用：
+
+```bash
+python3 -m venv ~/.venv/telescope && . ~/.venv/telescope/bin/activate
+pip install 'telescope-engineering[gui]'   # 纯计算层：pip install telescope-engineering
+telescope-gui                              # 同一套 7 页签 Qt 桌面（与 Windows 一致）
+telescope-gui --smoke-test                 # 无显示/无 PySide6 也能跑纯计算冒烟
+TEL_DATA_DIR=/home/legend-star/telescope_gpu/data telescope-gui
+```
+
+- **extras 分层**：`gui`=PySide6（Linux 6.9.3 / Windows 6.12 平台分档不变）、
+  `ml`=torch、`hpc`=h5py+mpi4py、`dev`=ruff/pytest/pybind11；核心依赖只有
+  numpy/scipy/astropy/matplotlib/nlopt（`pip install .` 即可跑 products 纯计算）。
+- **wheel 内数据**：`data/zemax/*.json|csv`（含 3×5 与 `S_15`）、
+  `data/state_model/*.json`（状态模型 + Grid-Sag 真值链）与
+  `data/fea_cases/manifest.json`；11 MB 的 `abaqus_*` CSV、5 MB 的
+  `data/psf/*.npy` 不打包 → 用 `TEL_DATA_DIR`
+  指向本仓库 `data/`（或外部数据目录）。解析入口统一为
+  `products/datapaths.py::data_root()`（优先级：`TEL_DATA_DIR` → 安装包内 `data/`
+  → 源码仓库根目录下的 data/）。
+- **无 Qt 提示**：只装核心依赖时 `telescope-gui` 会打印
+  `pip install 'telescope-engineering[gui]'` 的明确提示，而不是 ImportError 栈。
+- **截图（真实 offscreen 运行 + sidecar）**：
+
+  ```bash
+  QT_QPA_PLATFORM=offscreen .venv/bin/python scripts/capture_screenshots.py
+  # 本机有专有 ZMX 时渲染真实光路（不提交 ZMX 文件本身）：
+  TEL_ZMX="/path/to/2.5m.zmx" QT_QPA_PLATFORM=offscreen \
+      .venv/bin/python scripts/capture_screenshots.py
+  ```
+
+  输出在 `docs/figs/screenshots/`：9 张 PNG + 同名 JSON（01–06 主流程，
+  07 状态/真值链、08 S_15 选行、09 control15 路由；运行参数、seed、数据标签、
+  脱敏后的数据路径）。
+- **安装态自检**：CI 的 `pip-package` job 在全新 venv 里
+  `pip install '.[gui,dev]'` → `telescope-gui --smoke-test` → 用打包数据跑
+  products 核心子集测试。

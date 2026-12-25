@@ -17,7 +17,7 @@ compile_commands.json
 *.mod
 
 # ---- generated data / results ----
-data/
+data/*
 results/
 theta_*deg/
 *.fits
@@ -43,6 +43,7 @@ nano.save
 
 # ---- docs figures are part of the deliverable ----
 !docs/figs/*.png
+!docs/figs/screenshots/*.png
 !packaging/windows/*.png
 
 # ---- Python ----
@@ -53,6 +54,9 @@ __pycache__/
 ml/runs/
 ml/results/
 *.pt
+!data/state_model/
+!data/state_model/*.json
+!data/README.md
 !docs/data/
 !docs/data/*.csv
 ~$*
@@ -71,3 +75,6 @@ results/pipeline/
 results/bench/
 .env
 .aider*
+
+# pip editable-install artifact (WP7 packaging work)
+*.egg-info/

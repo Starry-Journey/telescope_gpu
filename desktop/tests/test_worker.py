@@ -96,6 +96,43 @@ class WorkerDispatchTest(unittest.TestCase):
         self.assertEqual(d["dofs"], ["m2_focus"])
         self.assertAlmostEqual(d["S"][0][0], gain, delta=0.25)
 
+    def test_state_info_task(self):
+        d = self._run_worker("state_info", {})
+        self.assertEqual(d["model"].get("label"), "SIM-TRUTH")
+        self.assertIn("1", d["features"])
+        self.assertIn("dT", d["features"])
+        self.assertIsInstance(d["chain"].get("cases"), dict)
+
+    def test_state_predict_task(self):
+        d = self._run_worker("state_predict", {"h_deg": 30, "dT": 0})
+        self.assertEqual(d["case"], "h030_dT+00")
+        self.assertEqual(d["model_label"], "SIM-TRUTH")
+        self.assertIsInstance(d["truth"], dict)
+        self.assertEqual(len(d["prediction"]), 12)
+        self.assertEqual(set(d["prediction"]), {"N4", "N5", "N6", "N7", "N8",
+                                                "N9", "N10", "N11", "N12",
+                                                "N13", "N14", "N15"})
+        self.assertTrue(d["well_conditioned"])
+        self.assertGreater(d["condition"], 0.0)
+
+    def test_s15_and_control15_tasks(self):
+        s = self._run_worker("s15", {})
+        self.assertEqual(len(s["s"]["matrix"]), 12)
+        self.assertEqual(len(s["s"]["control_names"]), 5)
+        self.assertEqual(s["s"]["label"], "EXTERNAL-CHECK")
+        self.assertTrue(s["selection"]["ok"])
+        pred = self._run_worker("state_predict", {"h_deg": 30, "dT": 0})
+        a = [pred["prediction"][k] for k in
+             ["N4", "N5", "N6", "N7", "N8", "N9", "N10", "N11", "N12",
+              "N13", "N14", "N15"]]
+        c = self._run_worker("control15", {
+            "a_full12": a, "theta_target": [0.0, 0.0], "threshold": 0.05,
+            "max_modes": 3, "cond_limit": 1.0e4, "use_bounds": True})
+        self.assertTrue(c["ok"])
+        self.assertEqual(c["selected"], ["N4", "N8", "N7"])
+        self.assertEqual(len(c["u"]), 5)
+        self.assertEqual(c["label"], "EXTERNAL-CHECK")
+
 
 if __name__ == "__main__":
     unittest.main()

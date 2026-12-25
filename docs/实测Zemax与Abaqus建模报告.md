@@ -153,7 +153,7 @@ rank = 2, cond = 5.4e4
 | `products/control/service.py` | `load_real_sensitivity()` 读 `data/zemax/sensitivity_zemax.json`；`sensitivity(source="auto"/"proxy"/"zemax")`、`control(..., source=)`；响应带 `source`/`label`；缺文件自动回落代理并标注 |
 | `products/sensitivity/service.py` | `environment_sensitivity(source="synthetic"/"abaqus")`；Abaqus 版输出 `label`/`model`/`nullspace_vectors`/`gradient` |
 | `desktop/worker.py` | 任务 `s`/`u` 支持 `payload.source` 透传 |
-| `desktop/gui.py` | ③C 按钮改为"计算 M2 灵敏度 S（Zemax 优先）"，日志显示 `source=`/`label=`，热图标题带来源 |
+| `desktop/ui/tab_ctrl.py`（原 `desktop/gui.py`，WP7 拆分） | ③C 按钮改为"计算 M2 灵敏度 S（Zemax 优先）"，日志显示 `source=`/`label=`，热图标题带来源 |
 | `data/fea_cases/manifest.json` | 新增 5 个 `M1_abq_*` case（`synthetic: false`, `model`, `label`, `zernike_nm`）与 `abaqus_model` 元数据 |
 
 标签规则：Zemax 结果 `EXTERNAL-CHECK`；Abaqus 结果 `FEA-PROVISIONAL`；
@@ -330,7 +330,7 @@ r6["zernike"]   # {"Z4":..,"Z5":..,"Z6":..,"Z8":..,"Z9":..,"Z11":..}
 - `desktop/worker.py` 新任务 `fea_viz`（无 Qt 依赖）：
   payload `{x,y,z,label,azim,elev}` → result `{png3d_b64, grid 48×48, stats{rms_nm,pv_nm,n}}`；
   matplotlib `plot_trisurf` + 半透明节点云 + 色标，输出 400×300 PNG（约 52 KB）。
-- `desktop/gui.py` ③B 页签新增"3D 结构视图"与"导出 3D PNG"按钮，
+- `desktop/ui/tab_fea.py`（原 `desktop/gui.py`，WP7 拆分）③B 页签新增"3D 结构视图"与"导出 3D PNG"按钮，
   `_on_fea` 缓存节点数组，`export_all` 增加 `fea_3d.png`；
 - `desktop/tests/test_worker.py` 新增 `test_fea_viz_task`；
 - 限制：三角面覆盖节点凸包，中心遮拦在 3D 视图里会被桥接（2D 热图仍显示遮拦）。

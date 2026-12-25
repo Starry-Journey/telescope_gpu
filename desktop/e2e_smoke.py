@@ -6,7 +6,10 @@ Mimics the manual E2E checklist:
   3. PD inversion + Z4/Z8/Z9 bar chart (dict zernike)
   4. FEA case + surface plot + top-15 bar chart
   5. S/control heatmap + u solve
-  6. export directory artifacts
+  5b. measured sensitivity closed loop
+  5c. post-WP7: state info/predict, S_15 selection, control15,
+      and 12-term PD (Noll 4-15) feeding control15
+  6. export directory artifacts (including S_15/control15/state)
   7. cancel a running task: no task_* residue, TASK cancel log
   8. immediate rerun after cancel succeeds
 
@@ -92,10 +95,15 @@ w.run_s()
 check("s idle", wait_idle())
 results["s_s"] = time.monotonic() - t0
 check("s heatmap pixmap", w.ctrl_img.pixmap() is not None)
+s_log = w.ctrl_log.toPlainText()
+check("s log values", "S=" in s_log and "label=" in s_log)
 t0 = time.monotonic()
 w.run_u()
 check("u idle", wait_idle())
 results["u_s"] = time.monotonic() - t0
+u_log = w.ctrl_log.toPlainText()
+check("u log values", "控制量:" in u_log and "u=[" in u_log)
+check("u solved", "u=None" not in u_log and bool(w.last_u.get("u")))
 
 # 5b. measured sensitivity closed loop (CCD+PD -> S)
 t0 = time.monotonic()
@@ -106,6 +114,54 @@ sens_log = w.ctrl_log.toPlainText()
 check("sens label", "SYNTHETIC-VALIDATED" in sens_log)
 check("sens heatmap pixmap", w.ctrl_img.pixmap() is not None)
 check("sens quality", "corr=" in sens_log and "err_rms=" in sens_log)
+
+# 5c. post-WP7: state model / truth chain, S_15, control15
+t0 = time.monotonic()
+w.run_state_info()
+check("state info idle", wait_idle())
+check("state info SIM-TRUTH", (w.last_state_info.get("model") or {}).get("label") == "SIM-TRUTH")
+check("state info chain", isinstance((w.last_state_info.get("chain") or {}).get("cases"), dict))
+t0 = time.monotonic()
+w.state_h.setValue(30.0); w.state_dt.setValue(0.0)
+w.run_state_predict()
+check("state predict idle", wait_idle())
+results["state_s"] = time.monotonic() - t0
+check("state prediction 12 modes", len(w.last_state.get("prediction") or {}) == 12)
+check("state truth at DOE node", isinstance(w.last_state.get("truth"), dict))
+check("state compare pixmap", w.state_img.pixmap() is not None)
+
+t0 = time.monotonic()
+w.run_s15()
+check("s15 idle", wait_idle())
+results["s15_s"] = time.monotonic() - t0
+check("s15 matrix 12x5", len(w.last_s15["s"]["matrix"]) == 12 and
+      len(w.last_s15["s"]["control_names"]) == 5)
+check("s15 EXTERNAL-CHECK", w.last_s15["s"].get("label") == "EXTERNAL-CHECK")
+check("s15 selection ok", bool((w.last_s15.get("selection") or {}).get("ok")))
+check("s15 heatmap pixmap", w.ctrl15_img.pixmap() is not None)
+
+t0 = time.monotonic()
+w.ctrl_source.setCurrentIndex(w.ctrl_source.findData("state"))
+w.run_control15()
+check("control15(state) idle", wait_idle())
+results["control15_state_s"] = time.monotonic() - t0
+check("control15(state) ok", w.last_control15.get("ok") is True)
+check("control15(state) u", len(w.last_control15.get("u") or []) == 5)
+check("control15 routing pixmap", w.ctrl15_img.pixmap() is not None)
+
+# 12-term PD is the slow path (~22 s measured); feed it into control15 too
+t0 = time.monotonic()
+w.pd_terms.setCurrentIndex(w.pd_terms.findData("12"))
+w.run_pd()
+check("pd12 idle", wait_idle(timeout=180.0))
+results["pd12_s"] = time.monotonic() - t0
+check("pd12 zernike 12 modes", len(w.last_pd.get("zernike") or {}) == 12)
+check("pd12 bar pixmap", w.pd_img.pixmap() is not None)
+w.ctrl_source.setCurrentIndex(w.ctrl_source.findData("pd"))
+w.run_control15()
+check("control15(pd12) idle", wait_idle())
+check("control15(pd12) ok", w.last_control15.get("ok") is True)
+check("control15(pd12) u", len(w.last_control15.get("u") or []) == 5)
 
 # 6. export directory
 outdir = w.export_all(str(OUT / "export"))
@@ -137,6 +193,11 @@ log = w.log_path.read_text(encoding="utf-8") if w.log_path.exists() else ""
 check("TASK ok log", "TASK ok" in log)
 check("TASK cancel log", "TASK cancel" in log)
 check("export dir exists", outdir is not None and (Path(outdir) / "manifest.json").exists())
+if outdir is not None:
+    exported = {p.name for p in Path(outdir).iterdir()}
+    for name in ("s15_result.json", "control15_result.json", "state_result.json",
+                 "control15_routing.png", "state_prediction.png"):
+        check("export " + name, name in exported)
 
 # evidence
 (OUT / "qt_gui.log").write_text(log, encoding="utf-8")
@@ -148,6 +209,8 @@ w.tabs.setCurrentIndex(2); app.processEvents()
 w.grab().save(str(OUT / "tab_fea.png"), "PNG")
 w.tabs.setCurrentIndex(4); app.processEvents()
 w.grab().save(str(OUT / "tab_ctrl.png"), "PNG")
+w.tabs.setCurrentIndex(5); app.processEvents()
+w.grab().save(str(OUT / "tab_state.png"), "PNG")
 import json
 (OUT / "timings.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
 print("E2E_OK", OUT, results)

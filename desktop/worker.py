@@ -290,7 +290,13 @@ def run_worker(task, job_path=None, result_path=None):
         r = run_fits_pipeline(files, payload.get("defocus"))
     elif task == "pd":
         from products.pd.service import invert_psf
-        r = invert_psf(payload["psf"], payload["defocus"], None)
+        # Post-WP7: pass the selected Zernike set through.  ``terms`` may be
+        # absent/None (historical 3-term state) or e.g. the 12-term state set.
+        r = invert_psf(payload["psf"], payload["defocus"], None,
+                       maxeval=int(payload.get("maxeval", 300)),
+                       n_starts=int(payload.get("n_starts", 2)),
+                       seed=int(payload.get("seed", 7)),
+                       terms=payload.get("terms") or None)
     elif task == "fea_case":
         from products.sensitivity import service as sens
         r = sens.case_detail(payload["cid"])
@@ -328,6 +334,75 @@ def run_worker(task, job_path=None, result_path=None):
                            amplitude=float(payload.get("amplitude", 0.05)),
                            maxeval=int(payload.get("maxeval", 150)),
                            n_starts=int(payload.get("n_starts", 2)))
+    elif task == "s15":
+        from products.control import service as fw
+        # WP3/WP7: externally checked 12x5 S_15 (OpticStudio ZOS-API, label
+        # EXTERNAL-CHECK, not a bench measurement) and the D3/D4 data-driven
+        # row selection.  Both read data/zemax/sensitivity_zemax_full15.json;
+        # if that file is missing the service falls back or raises loudly
+        # (never fabricated).
+        r = {"s": fw.sensitivity15(),
+             "selection": fw.select_control_modes()}
+    elif task == "control15":
+        from products.control import service as fw
+        sel = fw.select_control_modes(
+            threshold=float(payload.get("threshold", 0.05)),
+            max_modes=int(payload.get("max_modes", 3)),
+            cond_limit=float(payload.get("cond_limit", 1.0e4)))
+        res = fw.control15(
+            payload["a_full12"],
+            theta_target=payload.get("theta_target", (0.0, 0.0)),
+            mode_targets=payload.get("mode_targets"),
+            threshold=float(payload.get("threshold", 0.05)),
+            max_modes=int(payload.get("max_modes", 3)),
+            cond_limit=float(payload.get("cond_limit", 1.0e4)),
+            use_bounds=bool(payload.get("use_bounds", True)))
+        r = {**res, "selection": sel}
+    elif task in ("state_info", "state_predict"):
+        from products.datapaths import data_path
+        from products.state_model import (load_state_model, predict)
+        model_path = data_path("state_model", "state_model.json")
+        fit = load_state_model(model_path)
+        doc = fit["doc"]
+        if task == "state_info":
+            chain_path = data_path("state_model", "grid_sag_truth_chain.json")
+            chain = {}
+            try:
+                chain = json.loads(Path(chain_path).read_text(encoding="utf-8"))
+            except OSError:
+                chain = {}
+            r = {"model": doc, "model_path": str(model_path),
+                 "chain": chain, "chain_path": str(chain_path),
+                 "features": fit["features"]}
+        else:
+            h = float(payload.get("h_deg", 0.0))
+            dT = float(payload.get("dT", 0.0))
+            grad = float(payload.get("grad_t", 0.0))
+            pred = predict(fit, h, dT, grad)
+            truth = None
+            case_label = None
+            try:
+                chain = json.loads(Path(
+                    data_path("state_model",
+                              "grid_sag_truth_chain.json")).read_text(
+                                  encoding="utf-8"))
+                for label, case in (chain.get("cases") or {}).items():
+                    if (abs(float(case.get("h_deg", 1e9)) - h) < 1e-9
+                            and abs(float(case.get("dT", 1e9)) - dT) < 1e-9):
+                        case_label = label
+                        truth = case.get("a_waves")
+                        break
+                doe = chain.get("doe")
+            except OSError:
+                doe = None
+            r = {"prediction": pred, "truth": truth,
+                 "case": case_label, "h_deg": h, "dT": dT, "grad_t": grad,
+                 "doe": doe, "features": fit["features"],
+                 "model_label": doc.get("label"),
+                 "model": doc.get("model"),
+                 "condition": doc.get("condition"),
+                 "ht_correlation": doc.get("ht_correlation"),
+                 "well_conditioned": doc.get("well_conditioned")}
     else:
         raise SystemExit("unknown task " + task)
     out = json.dumps(r, ensure_ascii=False, default=str)

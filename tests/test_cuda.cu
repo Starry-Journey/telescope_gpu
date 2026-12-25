@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -219,11 +221,219 @@ TEST(solver_recovers_truth_end_to_end) {
     CHECK(!result.pseudo_solution);
     // D3: 无噪声仿真上真解应可达，代价不应明显高于 cost(true)。
     CHECK(!result.underfit_solution);
+    // WP4 P0-1（本测试曾是 gpu_unit 红灯）：无噪声仿真的 cost(true) 在舍入
+    // 底 → 零基线成立，双向代价门必须关闭；终止原因必须被记录。
+    CHECK(result.zero_baseline);
+    CHECK(!result.stop_reason.empty());
     CHECK_NEAR(result.coeffs[2], truth[2], 0.05);
     CHECK_NEAR(result.coeffs[6], truth[6], 0.05);
     CHECK_NEAR(result.coeffs[7], truth[7], 0.05);
     CHECK(result.wavefront_rms < 0.05f);
     CHECK(result.evaluations > 0);
+}
+
+namespace {
+
+// 生成"前向(真值) + 固定种子小噪声"的数据：cost_true 抬高到舍入底之上，
+// zero_baseline=false，双向代价门有效（WP4 测试②的公共部分）。
+std::vector<float> make_noisy_data(const OpticalParams& params,
+                                   const StarField& stars,
+                                   const ZernikeCoeffs& truth,
+                                   const std::vector<float>& defocus,
+                                   float sigma, unsigned seed) {
+    const int n = static_cast<int>(defocus.size());
+    ForwardModelGPU generator(params, n);
+    generator.set_stars(stars);
+    DeviceBuffer<float> d_frames(static_cast<std::size_t>(n) * params.img_total());
+    generator.generate_frames(truth, defocus.data(), n, d_frames.get());
+    generator.normalize_frames(d_frames.get(), n);
+    std::vector<float> data = copy_to_host(d_frames);
+    std::mt19937 rng(seed);
+    std::normal_distribution<float> gauss(0.0f, sigma);
+    for (float& v : data) v += gauss(rng);
+    return data;
+}
+
+}  // namespace
+
+// WP4 测试①：零基线用例。无噪声仿真 cost(true) ≈ 0 ≤ abs_floor →
+// zero_baseline=true 且双向代价门关闭（underfit/pseudo 都不置位）。
+TEST(solver_zero_baseline_disables_cost_gates) {
+    if (!cuda_available()) {
+        std::printf("  (skipped: no CUDA device)\n");
+        return;
+    }
+
+    const OpticalParams params = small_params();
+    const StarField stars = make_stars();
+    const ZernikeCoeffs truth = make_truth();
+    const std::vector<float> defocus = {0.0f, 1.5f, -1.5f};
+
+    ForwardModelGPU generator(params, static_cast<int>(defocus.size()));
+    generator.set_stars(stars);
+    DeviceBuffer<float> d_frames(static_cast<std::size_t>(defocus.size()) *
+                                 params.img_total());
+    generator.generate_frames(truth, defocus.data(), static_cast<int>(defocus.size()),
+                              d_frames.get());
+    generator.normalize_frames(d_frames.get(), static_cast<int>(defocus.size()));
+    const std::vector<float> data = copy_to_host(d_frames);
+
+    SolveOptions options;
+    options.n_starts = 2;
+    options.n_refine = 1;
+    options.seed = 11;
+    options.maxeval = 60;
+
+    PhaseDiversitySolver solver(params, stars, data, defocus, truth, options);
+    const SolveResult result = solver.solve();
+
+    CHECK(result.ok);
+    CHECK(result.zero_baseline);
+    CHECK(!result.underfit_solution);
+    CHECK(!result.pseudo_solution);
+    CHECK(!result.stop_reason.empty());
+}
+
+// WP4 测试②：有噪声 + 边界把真值挡在外面 → 优化器必然停在代价高于
+// cost(true) 的位置 → underfit 必须置位（确定性场景，不依赖运气）。
+TEST(solver_underfit_gate_flags_boundary_trapped_solution) {
+    if (!cuda_available()) {
+        std::printf("  (skipped: no CUDA device)\n");
+        return;
+    }
+
+    const OpticalParams params = small_params();
+    const StarField stars = make_stars();
+    const ZernikeCoeffs truth = make_truth();  // c4 = 1.15
+    const std::vector<float> defocus = {0.0f, 1.5f, -1.5f};
+    // σ=1e-3（归一化帧峰值 ~0.1 的 1%）：cost_true ≈ 3 帧 × 4096 px × σ²，
+    // 远高于 abs_floor；同时小到不淹没 c4 缺失 0.3λ 造成的模型失配。
+    const std::vector<float> data =
+        make_noisy_data(params, stars, truth, defocus, 1e-3f, 99u);
+
+    SolveOptions options;
+    options.n_starts = 3;
+    options.n_refine = 1;
+    options.seed = 5;
+    options.maxeval = 200;
+    // 故意把 c4 上界压到真值以下：优化器被边界挡住永远到不了真解，
+    // final cost 必然显著高于 cost(true)。
+    options.bounds = ZernikeBounds::default_bounds();
+    options.bounds.upper[2] = truth[2] - 0.3f;
+
+    PhaseDiversitySolver solver(params, stars, data, defocus, truth, options);
+    const SolveResult result = solver.solve();
+
+    CHECK(result.ok);
+    CHECK(!result.zero_baseline);
+    CHECK(result.underfit_solution);
+    CHECK(!result.pseudo_solution);
+}
+
+// WP4 测试③：组合收敛判据的评估次数对照。同一数据、同一种子跑"判据关闭
+// （现状基线）"与"判据开启（WP4）"两次：验收线 = 开启后评估次数不高于
+// 基线的 110%（+梯度探针 ≤12 次余量），且反演质量不退化。
+TEST(solver_combined_criteria_eval_budget) {
+    if (!cuda_available()) {
+        std::printf("  (skipped: no CUDA device)\n");
+        return;
+    }
+
+    const OpticalParams params = small_params();
+    const StarField stars = make_stars();
+    const ZernikeCoeffs truth = make_truth();
+    const std::vector<float> defocus = {0.0f, 1.5f, -1.5f};
+
+    ForwardModelGPU generator(params, static_cast<int>(defocus.size()));
+    generator.set_stars(stars);
+    DeviceBuffer<float> d_frames(static_cast<std::size_t>(defocus.size()) *
+                                 params.img_total());
+    generator.generate_frames(truth, defocus.data(), static_cast<int>(defocus.size()),
+                              d_frames.get());
+    generator.normalize_frames(d_frames.get(), static_cast<int>(defocus.size()));
+    const std::vector<float> data = copy_to_host(d_frames);
+
+    // 与 solver_recovers_truth_end_to_end 相同的预算（20 起点、精修 2 名、
+    // maxeval=400、seed=7）——该配置已被端到端测试证明能恢复真解；判据
+    // 对照必须在"两种设置都收敛"的前提下比较评估次数才有意义。
+    SolveOptions baseline;
+    baseline.n_starts = 20;
+    baseline.n_refine = 2;
+    baseline.seed = 7;
+    baseline.maxeval = 400;
+    baseline.combined_stop = false;  // 现状行为：仅 nlopt 原生停止条件
+
+    SolveOptions combined = baseline;
+    combined.combined_stop = true;   // WP4 组合判据
+
+    PhaseDiversitySolver a(params, stars, data, defocus, truth, baseline);
+    const SolveResult ra = a.solve();
+    PhaseDiversitySolver b(params, stars, data, defocus, truth, combined);
+    const SolveResult rb = b.solve();
+
+    CHECK(ra.ok);
+    CHECK(rb.ok);
+    CHECK(!ra.stop_reason.empty());
+    CHECK(!rb.stop_reason.empty());
+    // 质量不退化：两种设置都必须恢复真解。
+    CHECK(ra.wavefront_rms < 0.05f);
+    CHECK(rb.wavefront_rms < 0.05f);
+    // 评估次数：组合判据 ≤ 基线 × 1.1（梯度探针双方都有，留 12 次余量）。
+    const long long budget =
+        static_cast<long long>(1.1 * static_cast<double>(ra.evaluations)) + 12;
+    CHECK(rb.evaluations <= budget);
+}
+
+// WP4 测试④：45° 主用例（512²、40 起点）上验证组合判据的评估次数不高于
+// 现状基线的 110%、代价锚点不漂移。数据由 forward_generate 本地生成：
+//   TEL_45DATA=<theta_045deg 数据目录>
+// 未设置时跳过（CI 无该数据；本地验证时设置后运行并记录结果）。
+TEST(solver_combined_criteria_45deg_main_case) {
+    const char* dir = std::getenv("TEL_45DATA");
+    if (dir == nullptr) {
+        std::printf("  (skipped: set TEL_45DATA to the theta_045deg data dir)\n");
+        return;
+    }
+    if (!cuda_available()) {
+        std::printf("  (skipped: no CUDA device)\n");
+        return;
+    }
+
+    FrameSet frames;
+    std::string error;
+    REQUIRE(load_frame_set(dir, 45.0f, {0.0f, 1.0f, -1.0f, 2.0f, -2.0f},
+                          frames, error));
+    const std::vector<float> data = preprocess_frames(frames, BackgroundMode::kHeader,
+                                                      nullptr);
+    // 光学参数与 configs/default.conf 一致（256²、2× 过采样、r=0.45）。
+    OpticalParams p45;
+    p45.img_size = frames.img_size;
+    p45.oversample = 2;
+    p45.pupil_radius = 0.45f;
+
+    SolveOptions baseline;
+    baseline.n_starts = 40;
+    baseline.n_refine = 3;
+    baseline.maxeval = 2000;
+    baseline.combined_stop = false;
+    PhaseDiversitySolver a(p45, frames.stars, data, frames.defocus,
+                           frames.truth, baseline);
+    const SolveResult ra = a.solve();
+
+    SolveOptions combined = baseline;
+    combined.combined_stop = true;
+    PhaseDiversitySolver b(p45, frames.stars, data, frames.defocus,
+                           frames.truth, combined);
+    const SolveResult rb = b.solve();
+
+    CHECK(ra.ok);
+    CHECK(rb.ok);
+    CHECK(ra.wavefront_rms < 0.05f);
+    CHECK(rb.wavefront_rms < 0.05f);
+    CHECK(!rb.zero_baseline);  // 实测/带噪声数据：零基线不成立
+    const long long budget =
+        static_cast<long long>(1.1 * static_cast<double>(ra.evaluations)) + 12;
+    CHECK(rb.evaluations <= budget);
 }
 
 TEST(preprocess_subtracts_median_background) {

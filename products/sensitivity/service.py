@@ -6,19 +6,22 @@ import json
 import math
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
-from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from products.datapaths import data_path, repo_root
 from products.instrument import DEFAULT_WAVELENGTH_NM
 
 from .observability import analyze_control_space, astigmatism_plan
 from .zernike import PROJECT_LABEL, TERMS, fit_surface
 from scipy.interpolate import griddata
 
-ROOT = Path(__file__).resolve().parents[2]
-CASES = ROOT / "data" / "fea_cases"
+ROOT = repo_root()
+# WP7: FEA case directory through products.datapaths (packaged
+# manifest.json, or a TEL_DATA_DIR tree with the large Abaqus CSV
+# exports that are deliberately not shipped in the wheel).
+CASES = data_path("fea_cases")
 
 #: Project reference wavelength used by the S matrix
 #: (waves = nm / WAVELENGTH_NM; single source:

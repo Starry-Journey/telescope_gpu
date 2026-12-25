@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <deque>
+#include <limits>
 #include <memory>
 #include <random>
 #include <stdexcept>
@@ -192,6 +194,17 @@ namespace {
 struct NloptContext {
     PhaseDiversitySolver* solver;
     const std::vector<int>* active;
+    // WP4 组合收敛判据状态（每次精修重建窗口/增量跟踪）。
+    bool combined_stop = true;
+    double ftol_rel = 2e-7;
+    double xtol_abs = 1e-6;
+    double abs_floor = 1e-12;
+    std::deque<double> rel_gaps;   // 最近 K 次评估的相对残差 |J_k−J_best|/scale
+    double best_cost = std::numeric_limits<double>::infinity();
+    std::vector<double> best_x;    // 本次精修见过的最优评估点
+    std::vector<double> prev_x;
+    bool have_prev = false;
+    bool stop_requested = false;
 };
 
 double nlopt_objective(const std::vector<double>& x,
@@ -202,11 +215,98 @@ double nlopt_objective(const std::vector<double>& x,
     for (std::size_t a = 0; a < ctx->active->size(); ++a) {
         coeffs[(*ctx->active)[a]] = static_cast<float>(x[a]);
     }
+    double J = 0.0;
     try {
-        return ctx->solver->evaluate(coeffs);
+        J = ctx->solver->evaluate(coeffs);
     } catch (const std::exception&) {
         return 1.0e30;  // 让优化器远离不可行区域，而不是把异常抛进 C 回调。
     }
+
+    // WP4: 跟踪本次精修的全局最优评估点。forced_stop 之后 nlopt 传回的
+    // minf/x 不保证携带最优值，用它兜底。
+    if (J < ctx->best_cost) {
+        ctx->best_cost = J;
+        ctx->best_x = x;
+    }
+
+    if (ctx->combined_stop) {
+        // 判据 A（残差）：滑动窗口 K=5 次 |J_k − J_best|/max(|J_best|,
+        // abs_floor) ≤ ftol_rel 连续成立。abs_floor 防止无噪声工况下
+        // |J_best| 本身在舍入底、相对阈值失去意义。
+        constexpr int kWindow = 5;
+        const double scale = std::max(std::fabs(ctx->best_cost), ctx->abs_floor);
+        ctx->rel_gaps.push_back(std::fabs(J - ctx->best_cost) / scale);
+        while (ctx->rel_gaps.size() > static_cast<std::size_t>(kWindow)) {
+            ctx->rel_gaps.pop_front();
+        }
+        const bool crit_a = ctx->rel_gaps.size() == static_cast<std::size_t>(kWindow) &&
+                            std::all_of(ctx->rel_gaps.begin(), ctx->rel_gaps.end(),
+                                        [&](double g) { return g <= ctx->ftol_rel; });
+        // 判据 B（参数增量）：‖x_k − x_{k−1}‖∞ ≤ xtol_abs。这里是相邻两次
+        // 评估点的间距：BOBYQA 平台期的评估点间距 ≈ 信任域半径 rho，因此
+        // 判据 B 实际度量的是"信任域已经收缩到分辨率以下"。
+        bool crit_b = false;
+        if (ctx->have_prev) {
+            double dinf = 0.0;
+            for (std::size_t a = 0; a < x.size(); ++a) {
+                dinf = std::max(dinf, std::fabs(x[a] - ctx->prev_x[a]));
+            }
+            crit_b = dinf <= ctx->xtol_abs;
+        }
+        ctx->prev_x = x;
+        ctx->have_prev = true;
+        // A+B 同时满足才停：单看残差会把"烧满 maxeval"误判为收敛；
+        // 单看参数增量会被信任域步长欺骗（理由见 docs/相位差算法设计说明.md）。
+        if (crit_a && crit_b) {
+            ctx->stop_requested = true;
+            throw nlopt::forced_stop();  // nlopt 优雅终止，保留当前最优
+        }
+    }
+    return J;
+}
+
+// WP4 事后物理判据③：数据帧无源区的噪声底 RMS（参考字段，不做硬门）。
+// 星点中心 5 px 半径内视为有源区；无源区扣背景后近似零均值，方差 =
+// E[v²] − E[v]²。残差 RMS 与它同量纲，可直接比较。
+float estimate_noise_floor_rms(const std::vector<float>& data,
+                               int n_frames, int img_size,
+                               const StarField& stars) {
+    if (img_size <= 0 || n_frames <= 0) return 0.0f;
+    constexpr float kSourceRadius = 5.0f;
+    const float r2 = kSourceRadius * kSourceRadius;
+    const std::size_t total = static_cast<std::size_t>(img_size) * img_size;
+    double var_acc = 0.0;
+    int frames_used = 0;
+    for (int f = 0; f < n_frames; ++f) {
+        const float* img = data.data() + static_cast<std::size_t>(f) * total;
+        double s1 = 0.0;
+        double s2 = 0.0;
+        long n = 0;
+        for (int y = 0; y < img_size; ++y) {
+            for (int x = 0; x < img_size; ++x) {
+                bool near_star = false;
+                for (std::size_t s = 0; s < stars.x.size(); ++s) {
+                    const float dx = static_cast<float>(x) - stars.x[s];
+                    const float dy = static_cast<float>(y) - stars.y[s];
+                    if (dx * dx + dy * dy <= r2) {
+                        near_star = true;
+                        break;
+                    }
+                }
+                if (near_star) continue;
+                const double v = img[static_cast<std::size_t>(y) * img_size + x];
+                s1 += v;
+                s2 += v * v;
+                ++n;
+            }
+        }
+        if (n < 16) continue;  // 无源区太小，估计无意义
+        const double mean = s1 / n;
+        var_acc += std::max(s2 / n - mean * mean, 0.0);
+        ++frames_used;
+    }
+    if (frames_used == 0) return 0.0f;
+    return static_cast<float>(std::sqrt(var_acc / frames_used));
 }
 
 }  // namespace
@@ -305,10 +405,27 @@ SolveResult PhaseDiversitySolver::solve() {
         std::printf("\n=== BOBYQA 精修（前 %d 名）===\n", refine);
     }
 
-    NloptContext ctx{this, &active};
+    NloptContext ctx;
+    ctx.solver = this;
+    ctx.active = &active;
+    ctx.combined_stop = options_.combined_stop;
+    // WP4: 绝对下限 = max(1e-12, 1e-6·cost_zero)。零系数基线是"模型完全
+    // 错"的代价，其 1e-6 倍是 fp32 舍入在整机上的合理下限；cost(true) 低
+    // 于它说明数据里没有可分辨的模型差异（无噪声仿真），相对代价门失效。
+    const double abs_floor = std::max(1e-12, 1e-6 * result.cost_zero);
+    ctx.abs_floor = abs_floor;
     Candidate best_global = candidates.front();
+    std::string best_reason = "maxeval";
 
     for (int rank = 0; rank < refine; ++rank) {
+        // 每次精修重建窗口/增量/最优跟踪状态。
+        ctx.rel_gaps.clear();
+        ctx.best_cost = std::numeric_limits<double>::infinity();
+        ctx.best_x.clear();
+        ctx.prev_x.clear();
+        ctx.have_prev = false;
+        ctx.stop_requested = false;
+
         try {
             nlopt::opt opt(nlopt::LN_BOBYQA, static_cast<unsigned>(active.size()));
 
@@ -330,23 +447,59 @@ SolveResult PhaseDiversitySolver::solve() {
             // maxeval；取 2e-7（>= 2×噪声）。
             opt.set_ftol_rel(2e-7);
             opt.set_xtol_rel(1e-6);
+            // WP4 判据 B 的 nlopt 侧实现：逐维 1e-6。与 objective 内的组合
+            // 判据同阈值——nlopt 原生或自定义谁先触发都是同一收敛语义。
+            const std::vector<double> xtol(active.size(), 1e-6);
+            opt.set_xtol_abs(xtol);
 
             double minf = 0.0;
-            const nlopt::result status = opt.optimize(x, minf);
+            nlopt::result status = nlopt::SUCCESS;
+            bool forced = false;
+            try {
+                status = opt.optimize(x, minf);
+            } catch (const nlopt::forced_stop&) {
+                // WP4: 组合判据 A+B 触发的优雅终止，不是错误。
+                forced = true;
+            }
+
+            std::string reason;
+            if (ctx.stop_requested) {
+                reason = "converged_combined";
+            } else if (forced) {
+                reason = "forced";
+            } else if (status == nlopt::MAXEVAL_REACHED) {
+                reason = "maxeval";
+            } else if (status == nlopt::FTOL_REACHED ||
+                       status == nlopt::XTOL_REACHED) {
+                // nlopt 原生 ftol/xtol 与组合判据同阈值，先到先停，等价收敛。
+                reason = "converged_combined";
+            } else {
+                reason = "forced";
+            }
+
+            // 正常返回时 nlopt 的 (x, minf) 就是本次精修最优；forced_stop
+            // 时以 ctx 跟踪的最优评估为准（minf 不保证携带最优值）。
+            double run_cost = minf;
+            const std::vector<double>* run_x = &x;
+            if (ctx.best_x.size() == x.size() && ctx.best_cost < run_cost) {
+                run_cost = ctx.best_cost;
+                run_x = &ctx.best_x;
+            }
 
             ZernikeCoeffs coeffs{};
             for (std::size_t a = 0; a < active.size(); ++a) {
-                coeffs[active[a]] = static_cast<float>(x[a]);
+                coeffs[active[a]] = static_cast<float>((*run_x)[a]);
             }
 
             if (verbose) {
-                std::printf("rank %d: Z4=%.4f Z8=%.4f Z9=%.4f | cost=%.4e (status=%d)\n",
-                            rank, coeffs[2], coeffs[6], coeffs[7], minf,
-                            static_cast<int>(status));
+                std::printf("rank %d: Z4=%.4f Z8=%.4f Z9=%.4f | cost=%.4e (stop=%s)\n",
+                            rank, coeffs[2], coeffs[6], coeffs[7], run_cost,
+                            reason.c_str());
             }
 
-            if (minf < best_global.cost) {
-                best_global = {coeffs, minf};
+            if (run_cost < best_global.cost) {
+                best_global = {coeffs, run_cost};
+                best_reason = reason;
             }
         } catch (const std::exception& e) {
             // 某一起点精修失败不应让整个反演失败：保留粗搜候选继续。
@@ -357,20 +510,83 @@ SolveResult PhaseDiversitySolver::solve() {
     result.coeffs = best_global.coeffs;
     result.cost = best_global.cost;
     result.ok = !candidates.empty();
-    result.evaluations = impl_->eval_count;
+    result.stop_reason = best_reason;
+
+    // ---- WP4 事后物理判据①：双向代价门（含绝对下限与零基线）----
+    // P0-1 修复：无噪声仿真里 cost(true) 本身就在 fp32 舍入底（≈0），
+    // "final cost 高于 cost(true) 1%"没有物理意义——任何有限代价都会触发
+    // 欠拟合误报（gpu_unit solver_recovers_truth_end_to_end 红灯的根源）。
+    // cost(true) ≤ abs_floor 时记 zero_baseline，关闭双向代价门，收敛质量
+    // 改由波前 RMS / 梯度平稳性 / 残差-噪声比承担。
+    result.zero_baseline =
+        std::isfinite(result.cost_true) && result.cost_true <= abs_floor;
+    // 拟合 3 个参数本身就能把噪声代价压低约 3/像素数（远小于 0.1%），
+    // 因此用 1% 的相对阈值，避免把正常的噪声过拟合误报为伪解；绝对下限
+    // 防止接近零基线时由舍入噪声决定门的方向。
+    constexpr double kPseudoCostTolerance = 0.01;
+    result.pseudo_solution =
+        std::isfinite(result.cost_true) && !result.zero_baseline &&
+        result.cost < result.cost_true * (1.0 - kPseudoCostTolerance) - abs_floor;
+    // D3 反方向：代价明显高于真值代价说明优化器没收敛到真解（起点不足 /
+    // 粗搜预算截断 / 触边），此时误差不能归到模型头上。
+    result.underfit_solution =
+        std::isfinite(result.cost_true) && !result.zero_baseline &&
+        result.cost > result.cost_true * (1.0 + kPseudoCostTolerance) + abs_floor;
 
     const PupilGrid grid = make_pupil_grid(params_);
     result.wavefront_rms = wavefront_rms(result.coeffs, truth_, grid);
-    // 拟合 3 个参数本身就能把噪声代价压低约 3/像素数（远小于 0.1%），
-    // 因此用 1% 的相对阈值，避免把正常的噪声过拟合误报为伪解。
-    constexpr double kPseudoCostTolerance = 0.01;
-    result.pseudo_solution =
-        result.cost < result.cost_true * (1.0 - kPseudoCostTolerance);
-    // D3: 反方向同样要告警——代价明显高于真值代价说明优化器没收敛到真解
-    // （起点不足 / 粗搜预算截断 / 触边），此时误差不能归到模型头上。
-    result.underfit_solution =
-        std::isfinite(result.cost_true) &&
-        result.cost > result.cost_true * (1.0 + kPseudoCostTolerance);
+
+    // ---- WP4 事后物理判据②：终点梯度∞范数（中心差分）----
+    // BOBYQA 无显式梯度，用有限差分做"收敛到平稳点"的独立旁证：3 维共
+    // ≤6 次评估。d=1e-3 waves：小于边界量程 3 个量级、大于代价噪声对应的
+    // 系数分辨率；≤1e-3 记 gradient_stationary（参考判据，不做硬门）。
+    {
+        constexpr float kProbe = 1e-3f;
+        constexpr double kGradStationary = 1e-3;
+        double grad_inf = 0.0;
+        const double j0 = result.cost;
+        for (int idx : active) {
+            const float xi = result.coeffs[idx];
+            const float dp = options_.bounds.clamp(idx, xi + kProbe) - xi;
+            const float dm = options_.bounds.clamp(idx, xi - kProbe) - xi;
+            double g = 0.0;
+            bool have = false;
+            if (dp > 0.0f && dm < 0.0f) {
+                ZernikeCoeffs cp = result.coeffs;
+                ZernikeCoeffs cm = result.coeffs;
+                cp[idx] = xi + dp;
+                cm[idx] = xi + dm;
+                g = (evaluate(cp) - evaluate(cm)) / static_cast<double>(dp - dm);
+                have = true;
+            } else if (dp > 0.0f) {
+                ZernikeCoeffs cp = result.coeffs;
+                cp[idx] = xi + dp;
+                g = (evaluate(cp) - j0) / dp;
+                have = true;
+            } else if (dm < 0.0f) {
+                ZernikeCoeffs cm = result.coeffs;
+                cm[idx] = xi + dm;
+                g = (evaluate(cm) - j0) / dm;
+                have = true;
+            }
+            if (have) grad_inf = std::max(grad_inf, std::fabs(g));
+        }
+        result.gradient_stationary = grad_inf <= kGradStationary;
+        if (verbose) {
+            std::printf("post-hoc: |grad|_inf = %.3e (stationary=%d), stop=%s\n",
+                        grad_inf, result.gradient_stationary ? 1 : 0,
+                        result.stop_reason.c_str());
+        }
+    }
+
+    // ---- WP4 事后物理判据③：残差 RMS vs 无源区噪声底（参考字段）----
+    const double total_pixels = static_cast<double>(n_frames_) * img_total_;
+    result.residual_rms = static_cast<float>(
+        std::sqrt(std::max(result.cost, 0.0) / std::max(total_pixels, 1.0)));
+    result.noise_floor_rms =
+        estimate_noise_floor_rms(data_, n_frames_, params_.img_size, stars_);
+
+    result.evaluations = impl_->eval_count;
     return result;
 }
 

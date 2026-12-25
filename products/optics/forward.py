@@ -35,8 +35,10 @@ def forward_psf_numpy(coeff: Sequence[float], defocus: float,
         raise ValueError(f"coeff must have {len(labels)} values for terms "
                          f"{labels}, got {len(coeff)}")
     fft_n = n * oversample
-    # Z4 is needed for the known defocus even when it is not a solved term.
-    needed = labels if "Z4" in labels else labels + ("Z4",)
+    # Z4/N4 is needed for the known defocus even when it is not a solved term
+    # (WP1: Noll labels accepted; resolve_terms rejects Z4+N4 double booking).
+    has_defocus = "Z4" in labels or "N4" in labels
+    needed = labels if has_defocus else labels + ("Z4",)
     # Both the grids and the pupil mask are memoised (read-only), so a 5-frame
     # defocus stack or a PD optimiser iteration only evaluates them once.
     grids = _term_grids_cached(fft_n, needed, float(pupil_radius),
@@ -45,7 +47,8 @@ def forward_psf_numpy(coeff: Sequence[float], defocus: float,
     for value, label in zip(coeff, labels):
         term = float(value) * grids[label]
         phase_field = term if phase_field is None else phase_field + term
-    phase = 2 * np.pi * (phase_field + float(defocus) * grids["Z4"])
+    phase = 2 * np.pi * (phase_field
+                         + float(defocus) * grids["Z4" if "Z4" in labels else "N4"])
     mask = _pupil_geometry_cached(fft_n, float(pupil_radius),
                                   float(obscuration))[0]
     pupil = mask * np.exp(1j * phase)
