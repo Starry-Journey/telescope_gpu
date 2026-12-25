@@ -56,6 +56,7 @@ ml/results/
 *.pt
 !data/state_model/
 !data/state_model/*.json
+!data/README.md
 !docs/data/
 !docs/data/*.csv
 ~$*
